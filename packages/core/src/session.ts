@@ -10,6 +10,30 @@ import {
 import { homedir } from "node:os";
 import { join, parse } from "node:path";
 import { z } from "zod";
+import type { TokenUsage } from "./types.ts";
+
+const usageSchema = z.object({
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  costUsd: z.number().nullable(),
+  contextTokens: z.number(),
+});
+
+type SessionUsage = z.infer<typeof usageSchema>;
+
+function emptyUsage(): SessionUsage {
+  return { inputTokens: 0, outputTokens: 0, costUsd: 0, contextTokens: 0 };
+}
+
+export function recordUsage(total: SessionUsage, turn: TokenUsage) {
+  total.contextTokens = turn.inputTokens + turn.outputTokens;
+  total.inputTokens += turn.inputTokens;
+  total.outputTokens += turn.outputTokens;
+  total.costUsd =
+    total.costUsd === null || turn.costUsd === null
+      ? null
+      : total.costUsd + turn.costUsd;
+}
 
 export type Session<Message> = {
   id: string;
@@ -19,6 +43,7 @@ export type Session<Message> = {
   cwd: string;
   title: string;
   messages: Message[];
+  usage: SessionUsage;
 };
 
 function sessionSchema<Message>() {
@@ -30,6 +55,7 @@ function sessionSchema<Message>() {
     cwd: z.string(),
     title: z.string(),
     messages: z.array(z.custom<Message>()),
+    usage: usageSchema.default(emptyUsage),
   });
 }
 
@@ -37,7 +63,7 @@ function homeDirectory(): string {
   return process.env.BASHMATI_HOME ?? join(homedir(), ".bashmati");
 }
 
-export function sessionDirectory(cwd: string): string {
+function sessionDirectory(cwd: string): string {
   const name = cwd.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
   return join(homeDirectory(), "sessions", name || "root");
@@ -64,6 +90,7 @@ export function newSession<Message>(
     cwd,
     title: "",
     messages: [],
+    usage: emptyUsage(),
   };
 }
 

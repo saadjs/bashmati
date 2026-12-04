@@ -12,6 +12,7 @@ import {
 } from "@bashmati/core";
 
 const DEFAULT_PROVIDER = "anthropic";
+const PREVIEW_LINES = 5;
 
 const USAGE = `usage: bashmati [options] [prompt]
 
@@ -100,6 +101,43 @@ function printSessions(cwd: string) {
   }
 }
 
+function printOutput(output: string) {
+  const lines = output.split(/\r?\n/);
+  const hidden = lines.length - PREVIEW_LINES;
+
+  for (const line of lines.slice(0, PREVIEW_LINES)) {
+    console.error(dim(`  ${line}`));
+  }
+
+  if (hidden > 0) {
+    console.error(dim(`  … ${hidden} more ${hidden === 1 ? "line" : "lines"}`));
+  }
+}
+
+const tokens = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+function statusLine<Message>(
+  provider: Provider<Message>,
+  session: Session<Message>,
+) {
+  const { usage } = session;
+  const window = provider.contextWindow;
+
+  const percent = window
+    ? `${Number(((100 * usage.contextTokens) / window).toFixed(1))}%`
+    : "—%";
+
+  const limit = window ? tokens.format(window) : "—";
+
+  const cost =
+    usage.costUsd === null ? "cost —" : `$${usage.costUsd.toFixed(4)}`;
+
+  return `${provider.model} ${provider.effort} · ${percent} ${tokens.format(usage.contextTokens)}/${limit} · in ${tokens.format(usage.inputTokens)} · out ${tokens.format(usage.outputTokens)} · ${cost}`;
+}
+
 async function runPrompt<Message>(
   provider: Provider<Message>,
   session: Session<Message>,
@@ -109,6 +147,7 @@ async function runPrompt<Message>(
     const stop = await run(provider, session, prompt, {
       onText: (delta) => process.stdout.write(delta),
       onCommand: (command) => console.error(dim(`\n$ ${command}`)),
+      onOutput: printOutput,
     });
 
     process.stdout.write("\n");
@@ -133,10 +172,16 @@ async function chat<Message>(
   provider: Provider<Message>,
   session: Session<Message>,
 ) {
+  console.error(
+    dim(
+      `${session.provider}/${provider.model} · ${provider.effort} · session ${session.id}`,
+    ),
+  );
+
   const lines = createInterface({
     input: process.stdin,
     output: process.stderr,
-    prompt: "\n> ",
+    prompt: "> ",
   });
 
   let open = true;
@@ -145,7 +190,12 @@ async function chat<Message>(
     open = false;
   });
 
-  lines.prompt();
+  const ask = () => {
+    console.error(dim(`\n${statusLine(provider, session)}`));
+    lines.prompt();
+  };
+
+  ask();
 
   for await (const line of lines) {
     const prompt = line.trim();
@@ -155,7 +205,7 @@ async function chat<Message>(
     }
 
     if (open) {
-      lines.prompt();
+      ask();
     }
   }
 }
@@ -223,11 +273,6 @@ async function main<Message>() {
     return;
   }
 
-  console.error(
-    dim(
-      `${providerName}/${provider.model} · ${provider.effort} · session ${session.id}`,
-    ),
-  );
   await chat(provider, session);
 }
 

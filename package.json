@@ -3,9 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node packages/cli/src/main.ts",
-    "typecheck": "tsc --noEmit",
-    "lint": "oxlint",
     "format": "oxfmt",
     "check": "oxfmt --check && oxlint && tsc --noEmit"
   },

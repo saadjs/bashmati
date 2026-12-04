@@ -19,10 +19,17 @@ export type ToolResult = {
 
 export type StopReason = "done" | "tools" | "refused" | "truncated";
 
+export type TokenUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+};
+
 export type Turn<Message> = {
   message: Message;
   calls: ToolCall[];
   stop: StopReason;
+  usage: TokenUsage;
 };
 
 export type TurnRequest = {
@@ -34,6 +41,7 @@ export type TurnRequest = {
 export type Provider<Message> = {
   model: string;
   effort: string;
+  contextWindow?: number;
   userMessage: (text: string) => Message;
   toolResults: (results: ToolResult[]) => Message;
   turn: (history: Message[], request: TurnRequest) => Promise<Turn<Message>>;

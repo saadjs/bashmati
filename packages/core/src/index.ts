@@ -1,4 +1,9 @@
-export * from "./types.ts";
-export * from "./bash.ts";
-export * from "./session.ts";
-export * from "./loop.ts";
+export type {
+  Provider,
+  ProviderFactory,
+  StopReason,
+  TokenUsage,
+} from "./types.ts";
+export { listSessions, loadSession, newSession } from "./session.ts";
+export type { Session } from "./session.ts";
+export { run } from "./loop.ts";

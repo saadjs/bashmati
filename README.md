@@ -34,8 +34,6 @@ node packages/cli/src/main.ts -c -e xhigh "now think harder about it"
 
 No changing provider within the session; start a new one for that.
 
-Text the model writes goes to stdout; the commands it runs are echoed to stderr.
-
 ## Sessions
 
 Each run without `-c` or `-r` starts a new session, saved at
@@ -68,6 +66,7 @@ pnpm check    # formatting, oxlint and the type check
 A provider is a package whose default export is a `ProviderFactory<Message>` (see `packages/core/src/types.ts`).
 It is given the model and effort the user asked for, supplies its own defaults for both, and implements
 three functions:
+
 1. build a user message
 2. build a tool-results message
 3. run one model turn.

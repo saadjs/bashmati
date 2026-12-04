@@ -9,9 +9,9 @@ export const bashInput = z.object({
   timeout_s: z.number().positive(),
 });
 
-export type BashInput = z.infer<typeof bashInput>;
+type BashInput = z.infer<typeof bashInput>;
 
-export type BashOutput = {
+type BashOutput = {
   output: string;
   isError: boolean;
 };

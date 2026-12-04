@@ -1,16 +1,13 @@
 import { z } from "zod";
 import { bashInput, bashTool, runBash } from "./bash.ts";
-import { saveSession, type Session } from "./session.ts";
+import { recordUsage, saveSession, type Session } from "./session.ts";
 import type { Provider, StopReason, ToolCall, ToolResult } from "./types.ts";
 
-export type Hooks = {
+type Hooks = {
   onText: (delta: string) => void;
   onCommand: (command: string) => void;
+  onOutput: (output: string) => void;
 };
-
-export function systemPrompt(cwd: string): string {
-  return `You are a coding agent with a bash tool. Working directory: ${cwd}`;
-}
 
 async function runCall(
   call: ToolCall,
@@ -31,6 +28,8 @@ async function runCall(
 
   const { output, isError } = await runBash(input.data, cwd);
 
+  hooks.onOutput(output);
+
   return { id: call.id, output, isError };
 }
 
@@ -40,7 +39,7 @@ export async function run<Message>(
   prompt: string,
   hooks: Hooks,
 ): Promise<StopReason> {
-  const system = systemPrompt(session.cwd);
+  const system = `You are a coding agent with a bash tool. Working directory: ${session.cwd}`;
 
   session.title ||= prompt.replace(/\s+/g, " ").slice(0, 70);
   session.messages.push(provider.userMessage(prompt));
@@ -53,10 +52,13 @@ export async function run<Message>(
       onText: hooks.onText,
     });
 
+    recordUsage(session.usage, turn.usage);
+
     if (turn.stop === "done") {
       session.messages.push(turn.message);
-      saveSession(session);
     }
+
+    saveSession(session);
 
     if (turn.stop !== "tools") {
       return turn.stop;

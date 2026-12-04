@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ProviderFactory, StopReason } from "@bashmati/core";
+import { ratesFor, tokenUsage } from "./usage.ts";
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
@@ -30,6 +31,7 @@ const createProvider: ProviderFactory<Anthropic.MessageParam> = (options) => {
   return {
     model,
     effort,
+    contextWindow: ratesFor(model)?.[2],
 
     userMessage(text) {
       return { role: "user", content: text };
@@ -78,6 +80,7 @@ const createProvider: ProviderFactory<Anthropic.MessageParam> = (options) => {
         message: { role: "assistant", content: message.content },
         calls,
         stop: stopReason(message, calls.length),
+        usage: tokenUsage(message),
       };
     },
   };
