@@ -1,4 +1,5 @@
 export type {
+  HistoryItem,
   Provider,
   ProviderFactory,
   StopReason,
@@ -6,4 +7,5 @@ export type {
 } from "./types.ts";
 export { listSessions, loadSession, newSession } from "./session.ts";
 export type { Session } from "./session.ts";
+export { bashInput } from "./bash.ts";
 export { run } from "./loop.ts";

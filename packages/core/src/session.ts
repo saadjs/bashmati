@@ -14,6 +14,8 @@ import type { TokenUsage } from "./types.ts";
 
 const usageSchema = z.object({
   inputTokens: z.number(),
+  cacheReadTokens: z.number(),
+  cacheWriteTokens: z.number(),
   outputTokens: z.number(),
   costUsd: z.number().nullable(),
   contextTokens: z.number(),
@@ -21,13 +23,11 @@ const usageSchema = z.object({
 
 type SessionUsage = z.infer<typeof usageSchema>;
 
-function emptyUsage(): SessionUsage {
-  return { inputTokens: 0, outputTokens: 0, costUsd: 0, contextTokens: 0 };
-}
-
 export function recordUsage(total: SessionUsage, turn: TokenUsage) {
   total.contextTokens = turn.inputTokens + turn.outputTokens;
   total.inputTokens += turn.inputTokens;
+  total.cacheReadTokens += turn.cacheReadTokens;
+  total.cacheWriteTokens += turn.cacheWriteTokens;
   total.outputTokens += turn.outputTokens;
   total.costUsd =
     total.costUsd === null || turn.costUsd === null
@@ -55,7 +55,7 @@ function sessionSchema<Message>() {
     cwd: z.string(),
     title: z.string(),
     messages: z.array(z.custom<Message>()),
-    usage: usageSchema.default(emptyUsage),
+    usage: usageSchema,
   });
 }
 
@@ -90,7 +90,14 @@ export function newSession<Message>(
     cwd,
     title: "",
     messages: [],
-    usage: emptyUsage(),
+    usage: {
+      inputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      contextTokens: 0,
+    },
   };
 }
 

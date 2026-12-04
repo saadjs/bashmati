@@ -21,6 +21,8 @@ export type StopReason = "done" | "tools" | "refused" | "truncated";
 
 export type TokenUsage = {
   inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
   outputTokens: number;
   costUsd: number | null;
 };
@@ -31,6 +33,13 @@ export type Turn<Message> = {
   stop: StopReason;
   usage: TokenUsage;
 };
+
+export type HistoryItem =
+  | { kind: "prompt"; text: string }
+  | { kind: "text"; text: string }
+  | { kind: "thinking"; text: string }
+  | { kind: "call"; call: ToolCall }
+  | { kind: "result"; result: ToolResult };
 
 export type TurnRequest = {
   system: string;
@@ -46,6 +55,7 @@ export type Provider<Message> = {
   userMessage: (text: string) => Message;
   toolResults: (results: ToolResult[]) => Message;
   turn: (history: Message[], request: TurnRequest) => Promise<Turn<Message>>;
+  history: (messages: Message[]) => HistoryItem[];
 };
 
 export type ProviderOptions = {

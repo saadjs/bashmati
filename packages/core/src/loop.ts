@@ -42,6 +42,8 @@ export async function run<Message>(
 ): Promise<StopReason> {
   const system = `You are a coding agent with a bash tool. Working directory: ${session.cwd}`;
 
+  session.model = provider.model;
+  session.effort = provider.effort;
   session.title ||= prompt.replace(/\s+/g, " ").slice(0, 70);
   session.messages.push(provider.userMessage(prompt));
   saveSession(session);

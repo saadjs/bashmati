@@ -25,10 +25,16 @@ export function tokenUsage(message: Anthropic.Message): TokenUsage {
   const reads = usage.cache_read_input_tokens ?? 0;
   const inputTokens = usage.input_tokens + writes + reads;
   const outputTokens = usage.output_tokens;
+  const counts = {
+    inputTokens,
+    cacheReadTokens: reads,
+    cacheWriteTokens: writes,
+    outputTokens,
+  };
   const rates = ratesFor(model);
 
   if (!rates) {
-    return { inputTokens, outputTokens, costUsd: null };
+    return { ...counts, costUsd: null };
   }
 
   if (
@@ -36,7 +42,7 @@ export function tokenUsage(message: Anthropic.Message): TokenUsage {
     message.content.length === 0 &&
     !billedRefusals.has(message.stop_details?.category ?? "")
   ) {
-    return { inputTokens, outputTokens, costUsd: 0 };
+    return { ...counts, costUsd: 0 };
   }
 
   const [input, output, , cacheRead] = rates;
@@ -53,5 +59,5 @@ export function tokenUsage(message: Anthropic.Message): TokenUsage {
   const costUsd =
     ((weightedInput * input + outputTokens * output) * multiplier) / 1_000_000;
 
-  return { inputTokens, outputTokens, costUsd };
+  return { ...counts, costUsd };
 }
