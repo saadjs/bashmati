@@ -5,6 +5,7 @@ import type { Provider, StopReason, ToolCall, ToolResult } from "./types.ts";
 
 type Hooks = {
   onText: (delta: string) => void;
+  onThinking: (delta: string) => void;
   onCommand: (command: string) => void;
   onOutput: (output: string) => void;
 };
@@ -50,6 +51,7 @@ export async function run<Message>(
       system,
       tool: bashTool,
       onText: hooks.onText,
+      onThinking: hooks.onThinking,
     });
 
     recordUsage(session.usage, turn.usage);

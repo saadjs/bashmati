@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import {
@@ -27,7 +28,15 @@ With a prompt, runs it and exits. Without one, starts an interactive chat.
                         (default: $BASHMATI_EFFORT, else the provider's)
   -h, --help
 
-A continued session keeps its model and effort unless a flag changes them.`;
+A continued session keeps its model and effort unless a flag changes them.
+In chat, ctrl+o opens the whole chat, nothing collapsed, in less.`;
+
+type Entry = {
+  kind: "text" | "note" | "thinking" | "output";
+  text: string;
+};
+
+const transcript: Entry[] = [];
 
 type SessionChoice = {
   continue?: boolean;
@@ -101,17 +110,39 @@ function printSessions(cwd: string) {
   }
 }
 
-function printOutput(output: string) {
-  const lines = output.split(/\r?\n/);
-  const hidden = lines.length - PREVIEW_LINES;
-
-  for (const line of lines.slice(0, PREVIEW_LINES)) {
-    console.error(dim(`  ${line}`));
+function render({ kind, text }: Entry, full = false): string {
+  if (kind === "thinking") {
+    return dim(full ? text : "Thinking...");
   }
 
-  if (hidden > 0) {
-    console.error(dim(`  … ${hidden} more ${hidden === 1 ? "line" : "lines"}`));
+  if (kind === "output") {
+    const lines = text.split(/\r?\n/);
+    const shown = full ? lines : lines.slice(0, PREVIEW_LINES);
+    const hidden = lines.length - shown.length;
+
+    if (hidden > 0) {
+      shown.push(`… ${hidden} more ${hidden === 1 ? "line" : "lines"}`);
+    }
+
+    return dim(shown.map((line) => `  ${line}\n`).join(""));
   }
+
+  return text;
+}
+
+function print(kind: Entry["kind"], text: string) {
+  const last = transcript.at(-1);
+
+  if (kind === "thinking" && last?.kind === "thinking") {
+    last.text += text;
+
+    return;
+  }
+
+  const entry = { kind, text: last?.kind === "thinking" ? `\n${text}` : text };
+
+  transcript.push(entry);
+  (kind === "text" ? process.stdout : process.stderr).write(render(entry));
 }
 
 const tokens = new Intl.NumberFormat("en-US", {
@@ -145,24 +176,25 @@ async function runPrompt<Message>(
 ): Promise<boolean> {
   try {
     const stop = await run(provider, session, prompt, {
-      onText: (delta) => process.stdout.write(delta),
-      onCommand: (command) => console.error(dim(`\n$ ${command}`)),
-      onOutput: printOutput,
+      onText: (delta) => print("text", delta),
+      onThinking: (delta) => print("thinking", delta),
+      onCommand: (command) => print("note", dim(`\n$ ${command}\n`)),
+      onOutput: (output) => print("output", output),
     });
 
-    process.stdout.write("\n");
+    print("text", "\n");
 
     if (stop === "refused") {
-      console.error("[the model declined to continue]");
+      print("note", "[the model declined to continue]\n");
     }
 
     if (stop === "truncated") {
-      console.error("[the reply hit the output limit and was dropped]");
+      print("note", "[the reply hit the output limit and was dropped]\n");
     }
 
     return stop === "done";
   } catch (cause) {
-    console.error(`\n[error] ${describe(cause)}`);
+    print("note", `\n[error] ${describe(cause)}\n`);
 
     return false;
   }
@@ -172,9 +204,10 @@ async function chat<Message>(
   provider: Provider<Message>,
   session: Session<Message>,
 ) {
-  console.error(
+  print(
+    "note",
     dim(
-      `${session.provider}/${provider.model} · ${provider.effort} · session ${session.id}`,
+      `${session.provider}/${provider.model} · ${provider.effort} · session ${session.id}\n`,
     ),
   );
 
@@ -190,8 +223,18 @@ async function chat<Message>(
     open = false;
   });
 
+  process.stdin.on("keypress", (_, key: { ctrl?: boolean; name?: string }) => {
+    if (key.ctrl && key.name === "o") {
+      spawnSync("less", ["-R", "+G"], {
+        input: transcript.map((entry) => render(entry, true)).join(""),
+        stdio: ["pipe", "inherit", "inherit"],
+      });
+      lines.prompt(true);
+    }
+  });
+
   const ask = () => {
-    console.error(dim(`\n${statusLine(provider, session)}`));
+    print("note", dim(`\n${statusLine(provider, session)}\n`));
     lines.prompt();
   };
 
@@ -200,8 +243,12 @@ async function chat<Message>(
   for await (const line of lines) {
     const prompt = line.trim();
 
+    transcript.push({ kind: "note", text: `> ${line}\n` });
+
     if (prompt) {
+      lines.pause();
       await runPrompt(provider, session, prompt);
+      lines.resume();
     }
 
     if (open) {

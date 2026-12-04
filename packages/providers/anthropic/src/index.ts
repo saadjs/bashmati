@@ -49,11 +49,12 @@ const createProvider: ProviderFactory<Anthropic.MessageParam> = (options) => {
       };
     },
 
-    async turn(history, { system, tool, onText }) {
+    async turn(history, { system, tool, onText, onThinking }) {
       const stream = client.messages.stream({
         model,
         max_tokens: 64000,
         system,
+        thinking: { type: "adaptive", display: "summarized" },
         output_config: { effort },
         cache_control: { type: "ephemeral" },
         messages: history,
@@ -67,6 +68,7 @@ const createProvider: ProviderFactory<Anthropic.MessageParam> = (options) => {
       });
 
       stream.on("text", onText);
+      stream.on("thinking", onThinking);
 
       const message = await stream.finalMessage();
 

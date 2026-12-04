@@ -36,6 +36,7 @@ export type TurnRequest = {
   system: string;
   tool: ToolSpec;
   onText: (delta: string) => void;
+  onThinking: (delta: string) => void;
 };
 
 export type Provider<Message> = {
