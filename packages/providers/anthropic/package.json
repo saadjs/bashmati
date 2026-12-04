@@ -1,0 +1,10 @@
+{
+  "name": "@bashmati/provider-anthropic",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@bashmati/core": "workspace:*"
+  }
+}

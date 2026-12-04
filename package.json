@@ -1,0 +1,21 @@
+{
+  "name": "bashmati",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node packages/cli/src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint",
+    "format": "oxfmt",
+    "check": "oxfmt --check && oxlint && tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
+    "typescript": "^5.9"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

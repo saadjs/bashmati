@@ -1,0 +1,12 @@
+{
+  "name": "bashmati",
+  "version": "0.1.0",
+  "bin": {
+    "bashmati": "./src/main.ts"
+  },
+  "type": "module",
+  "dependencies": {
+    "@bashmati/core": "workspace:*",
+    "@bashmati/provider-anthropic": "workspace:*"
+  }
+}
