@@ -87,6 +87,7 @@ export function runBash(
     child.stderr.setEncoding("utf8").on("data", capture.add);
 
     child.on("error", (cause) => {
+      abort?.removeEventListener("abort", cancel);
       clearTimeout(timer);
       resolve({
         output: `could not start bash: ${cause.message}`,

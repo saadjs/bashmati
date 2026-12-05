@@ -9,10 +9,9 @@ import {
   split,
 } from "tui";
 
-// A stable snapshot keeps results in place if a response arrives while the reader is searching.
 export function transcriptSearch(
   rows: Line[],
-  jump: (row: number) => void,
+  jump: (row: number, query: string) => void,
   close: () => void,
 ) {
   const lines = rows.map((row) => row.map((span) => span.text).join(""));
@@ -49,7 +48,7 @@ export function transcriptSearch(
             selected = 0;
           },
           onSubmit() {
-            if (filter.count) jump(filter.at(selected));
+            if (filter.count) jump(filter.at(selected), query);
           },
         },
         (root) => Input.Field(root, field),

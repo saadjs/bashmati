@@ -75,7 +75,7 @@ const createProvider: ProviderFactory<Anthropic.MessageParam> = (options) => {
   return {
     model,
     effort,
-    contextWindow: ratesFor(model)?.[2],
+    contextWindow: ratesFor(model)?.window,
 
     history(messages) {
       return messages.flatMap(historyItems);
@@ -85,15 +85,18 @@ const createProvider: ProviderFactory<Anthropic.MessageParam> = (options) => {
       return { role: "user", content: text };
     },
 
-    toolResults(results) {
+    toolResults(results, notes) {
       return {
         role: "user",
-        content: results.map((result) => ({
-          type: "tool_result",
-          tool_use_id: result.id,
-          content: result.output,
-          is_error: result.isError,
-        })),
+        content: [
+          ...results.map((result) => ({
+            type: "tool_result" as const,
+            tool_use_id: result.id,
+            content: result.output,
+            is_error: result.isError,
+          })),
+          ...notes.map((text) => ({ type: "text" as const, text })),
+        ],
       };
     },
 

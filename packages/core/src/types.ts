@@ -25,6 +25,8 @@ export type TokenUsage = {
   cacheWriteTokens: number;
   outputTokens: number;
   costUsd: number | null;
+  cacheTtlMs?: number;
+  cacheRewarmUsd?: number;
 };
 
 export type Turn<Message> = {
@@ -54,7 +56,7 @@ export type Provider<Message> = {
   effort: string;
   contextWindow?: number;
   userMessage: (text: string) => Message;
-  toolResults: (results: ToolResult[]) => Message;
+  toolResults: (results: ToolResult[], notes: string[]) => Message;
   turn: (history: Message[], request: TurnRequest) => Promise<Turn<Message>>;
   history: (messages: Message[]) => HistoryItem[];
 };

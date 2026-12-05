@@ -19,6 +19,12 @@ const labels = {
   notice: "Notice",
 };
 
+const markers: Partial<Record<Kind, string>> = {
+  prompt: "›",
+  command: "$",
+  notice: "!",
+};
+
 export function upperBound(rows: number[], offset: number) {
   let lo = 0;
   let hi = rows.length;
@@ -34,7 +40,6 @@ export class Transcript {
   entries: Entry[] = [];
   rows: Line[] = [];
   private offsets: number[] = [];
-  prompts: { value: string; label: string }[] = [];
 
   anchor(row: number) {
     const entry = Math.max(0, upperBound(this.offsets, row) - 1);
@@ -65,16 +70,10 @@ export class Transcript {
       this.dirty = Math.min(this.dirty, this.entries.length - 1);
     } else {
       this.entries.push({ kind, body });
-      if (kind === "prompt")
-        this.prompts.push({
-          value: String(this.prompts.length),
-          label: body.replace(/\s+/g, " ").trim(),
-        });
     }
   }
 
-  // Keep laid-out rows for completed entries. A streamed delta invalidates only its entry.
-  layout(frame: Frame, width: number, expanded: boolean, source = false) {
+  layout(frame: Frame, width: number, expanded: boolean, source: boolean) {
     width = Math.max(1, width);
     if (
       width !== this.width ||
@@ -100,6 +99,16 @@ export class Transcript {
       this.outputRows.at(-1)! >= this.rows.length
     )
       this.outputRows.pop();
+    const theme = frame.theme;
+    const styles = {
+      prompt: frame.styles.style(theme.primary),
+      text: frame.styles.style(theme.heading),
+      thinking: frame.styles.style(theme.muted),
+      command: frame.styles.style(theme.code),
+      output: frame.styles.style(theme.muted),
+      errorOutput: frame.styles.style(theme.destructive),
+      notice: frame.styles.style(theme.destructive),
+    };
     for (let i = this.dirty; i < this.entries.length; i++) {
       const { kind, body } = this.entries[i];
       this.offsets[i] = this.rows.length;
@@ -110,48 +119,65 @@ export class Transcript {
       if (this.rows.length && (expanded || !pairedOutput)) this.rows.push([]);
       if (kind === "prompt") this.promptRows.push(this.rows.length);
       if (output) this.outputRows.push(this.rows.length);
-      const theme = frame.theme;
-      const style = frame.styles.style(
-        {
-          prompt: theme.primary,
-          text: theme.heading,
-          thinking: theme.muted,
-          command: theme.code,
-          output: theme.muted,
-          errorOutput: theme.destructive,
-          notice: theme.destructive,
-        }[kind],
-      );
-      const gutter =
-        !expanded && kind === "prompt" && width > 4
-          ? [{ text: "▏ ", style }]
-          : [];
-      const title =
-        expanded && pairedOutput
-          ? `${labels[kind]}  ·  ${command.body.split("\n", 1)[0]}`
-          : labels[kind];
-      this.rows.push([...gutter, { text: title, style }]);
+      const style = styles[kind];
+      const chat = !expanded && width > 4;
+      const indent = chat ? 2 : 0;
+      const markerStyle =
+        kind === "prompt" ? frame.styles.style(theme.muted) : style;
+      const bodyStyle = kind === "prompt" || kind === "text" ? 0 : style;
+      const lineStyle =
+        chat && kind === "prompt"
+          ? frame.styles.style({ bold: true })
+          : bodyStyle;
+      const push = (row: Line, first: boolean) =>
+        this.rows.push(
+          chat
+            ? [
+                {
+                  text: ((first && markers[kind]) || "").padEnd(indent),
+                  style: markerStyle,
+                },
+                ...row,
+              ]
+            : row,
+        );
+      if (!chat) {
+        const title =
+          expanded && pairedOutput
+            ? `${labels[kind]}  ·  ${command.body.split("\n", 1)[0]}`
+            : labels[kind];
+        this.rows.push([{ text: title, style }]);
+      }
       if (kind === "text" && !source) {
-        // The SDK caches by source. Give each message its own parser so streaming prefixes can be freed.
-        const lines = createMarkdown(frame.styles, theme).lines(body, width);
-        for (const row of lines) this.rows.push(row);
+        const lines = createMarkdown(frame.styles, theme).lines(
+          body,
+          width - indent,
+        );
+        lines.forEach((row, n) => push(row, n === 0));
         continue;
       }
       const lines = body.split(/\r?\n/);
+      if (!expanded)
+        while (lines.length > 1 && !lines.at(-1)!.trim()) lines.pop();
+      const bodyRows: Line[] = [];
+      for (const line of lines)
+        for (const part of wrap(line, width - indent))
+          bodyRows.push([{ text: part, style: lineStyle }]);
+      const preview = kind === "command" ? 3 : 5;
+      const folded = (output || kind === "command") && !expanded;
       const limit =
-        output && !expanded ? Math.min(lines.length, 5) : lines.length;
-      const bodyStyle = kind === "prompt" || kind === "text" ? 0 : style;
-      for (let line = 0; line < limit; line++) {
-        for (const part of wrap(lines[line], width - (gutter.length ? 2 : 0)))
-          this.rows.push([...gutter, { text: part, style: bodyStyle }]);
-      }
-      if (limit < lines.length) {
-        this.rows.push([
-          {
-            text: `… ${lines.length - limit} more lines  ·  Ctrl+O to expand`,
-            style,
-          },
-        ]);
+        folded && bodyRows.length > preview + 1 ? preview : bodyRows.length;
+      for (let row = 0; row < limit; row++) push(bodyRows[row], row === 0);
+      if (limit < bodyRows.length) {
+        push(
+          [
+            {
+              text: `… ${bodyRows.length - limit} more lines`,
+              style: frame.styles.style(theme.muted),
+            },
+          ],
+          false,
+        );
       }
     }
     this.dirty = this.entries.length;

@@ -3,11 +3,12 @@ import { bashInput, bashTool, runBash } from "./bash.ts";
 import { recordUsage, saveSession, type Session } from "./session.ts";
 import type { Provider, StopReason, ToolCall, ToolResult } from "./types.ts";
 
-type Hooks = {
+export type Hooks = {
   onText: (delta: string) => void;
   onThinking: (delta: string) => void;
   onCommand: (command: string) => void;
   onOutput: (output: string, isError: boolean) => void;
+  steer?: () => string[];
 };
 
 async function runCall(
@@ -52,6 +53,7 @@ export async function run<Message>(
 
   for (;;) {
     signal?.throwIfAborted();
+    const sentAt = Date.now();
     const turn = await provider.turn(session.messages, {
       system,
       signal,
@@ -61,7 +63,7 @@ export async function run<Message>(
     });
 
     signal?.throwIfAborted();
-    recordUsage(session.usage, turn.usage);
+    recordUsage(session.usage, turn.usage, sentAt);
 
     if (turn.stop === "done") {
       session.messages.push(turn.message);
@@ -79,7 +81,8 @@ export async function run<Message>(
       results.push(await runCall(call, session.cwd, hooks, signal));
     }
 
-    session.messages.push(turn.message, provider.toolResults(results));
+    const notes = hooks.steer?.() ?? [];
+    session.messages.push(turn.message, provider.toolResults(results, notes));
     saveSession(session);
   }
 }

@@ -19,11 +19,25 @@ const usageSchema = z.object({
   outputTokens: z.number(),
   costUsd: z.number().nullable(),
   contextTokens: z.number(),
+  cache: z
+    .object({ expiresAt: z.number(), rewarmUsd: z.number().optional() })
+    .nullable(),
 });
 
 type SessionUsage = z.infer<typeof usageSchema>;
 
-export function recordUsage(total: SessionUsage, turn: TokenUsage) {
+export function recordUsage(
+  total: SessionUsage,
+  turn: TokenUsage,
+  sentAt: number,
+) {
+  if (turn.cacheTtlMs && turn.cacheReadTokens + turn.cacheWriteTokens) {
+    total.cache = {
+      expiresAt: sentAt + turn.cacheTtlMs,
+      rewarmUsd: turn.cacheRewarmUsd,
+    };
+  }
+
   total.contextTokens = turn.inputTokens + turn.outputTokens;
   total.inputTokens += turn.inputTokens;
   total.cacheReadTokens += turn.cacheReadTokens;
@@ -97,6 +111,7 @@ export function newSession<Message>(
       outputTokens: 0,
       costUsd: 0,
       contextTokens: 0,
+      cache: null,
     },
   };
 }

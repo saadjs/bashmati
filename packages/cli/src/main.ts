@@ -6,7 +6,7 @@ import { describe, fail } from "./output.ts";
 import { loadProvider } from "./provider.ts";
 import { chooseSession, printSessions } from "./sessions.ts";
 
-async function main<Message>() {
+async function main() {
   const { flags, prompt } = parseArguments(process.argv.slice(2));
   const cwd = process.cwd();
 
@@ -22,9 +22,9 @@ async function main<Message>() {
     return;
   }
 
-  const saved = await chooseSession<Message>(cwd, flags);
-  const { name, provider } = await loadProvider<Message>(flags, saved);
-  const session = saved ?? newSession<Message>(cwd, name);
+  const saved = await chooseSession(cwd, flags);
+  const { name, provider } = await loadProvider(flags, saved);
+  const session = saved ?? newSession(cwd, name);
 
   if (prompt) {
     process.exitCode = (await runPrompt(provider, session, prompt)) ? 0 : 1;

@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "format": "oxfmt",
-    "check": "oxfmt --check && oxlint && tsc --noEmit"
+    "check": "oxfmt --check && oxlint && tsc --noEmit",
+    "test": "node --test"
   },
   "devDependencies": {
     "@types/node": "^24",

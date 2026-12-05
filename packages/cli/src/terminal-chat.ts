@@ -1,46 +1,42 @@
 import { basename } from "node:path";
-import { newSession, run, type Provider, type Session } from "@bashmati/core";
+import { newSession, type Provider, type Session } from "@bashmati/core";
 import {
   center,
   defaultTheme,
-  Dialog,
-  drawBox,
-  drawLines,
   inset,
-  Listbox,
   matchesShortcut,
   runApp,
-  ScrollArea,
   split,
   text,
-  Textarea,
-  truncate,
-  wrap,
   type AppOptions,
   type Frame,
   type Key,
   type Rect,
 } from "tui";
-import { replay } from "./history.ts";
-import { describe } from "./output.ts";
+import { drawActions } from "./actions.ts";
+import { composerRows, drawComposer, drawQueued } from "./composer.ts";
+import { replay, type ChatDisplay } from "./history.ts";
+import { PromptHistory } from "./prompt-history.ts";
 import { statusLine } from "./status.ts";
-import { Transcript, upperBound } from "./transcript.ts";
 import { transcriptSearch } from "./transcript-search.ts";
+import { TranscriptView } from "./transcript-view.ts";
+import { createTurns } from "./turns.ts";
+import { ignore, mutedLine, typed } from "./ui.ts";
 
-type View = "chat" | "reader" | "find";
+type Mode = "chat" | "reader" | "find";
 
 const CHAT_COLUMNS = 100;
 
-const actions = [
-  { value: "reader", label: "Full transcript             Ctrl+O" },
-  { value: "find", label: "Find in transcript          Ctrl+F" },
-  { value: "copy", label: "Copy latest reply" },
-  { value: "new", label: "New session                 /new" },
-  { value: "exit", label: "Exit                        /exit" },
-];
+const theme = {
+  ...defaultTheme,
+  primary: { fg: 6, bold: true },
+  border: { fg: 6 },
+  code: { fg: 3 },
+};
 
-function readerColumns(body: Rect) {
-  return body.columns >= 100 ? split(body, "columns", [-1, 27], 2) : [body];
+function chatArea(screen: Rect) {
+  const padded = inset(screen, [0, screen.columns >= 55 ? 2 : 0]);
+  return center(padded, CHAT_COLUMNS, padded.rows);
 }
 
 export function chatScreen<Message>(
@@ -50,409 +46,227 @@ export function chatScreen<Message>(
   close: () => void,
 ) {
   let session = first;
-  let log = new Transcript();
-  let mode: View = "chat";
-  let findOrigin: "chat" | "reader" = "chat";
+  let mode: Mode = "chat";
+  let findOrigin: Mode = "chat";
   let palette = false;
-  let source = false;
   let search: ReturnType<typeof transcriptSearch> | undefined;
-  let readerAnchor: ReturnType<Transcript["anchor"]> | undefined;
-  let restoreReader = false;
-  let readerWidth = 0;
-  let offset = 0;
   let draft = "";
-  let parkedDraft = "";
-  let recall = 0;
-  const history: string[] = [];
-  let edit: ((value: string) => void) | undefined;
-  let scroll: ((key: Key) => boolean) | undefined;
-  let scrollTo: ((row: number) => boolean) | undefined;
-  let active: AbortController | undefined;
-  let closing = false;
-  let activity = "";
   let feedback = "";
-  let paintTimer: ReturnType<typeof setTimeout> | undefined;
-  function repaint() {
-    paintTimer ??= setTimeout(() => {
-      paintTimer = undefined;
-      redraw();
-    }, 32);
-  }
-  function add(
-    kind: Parameters<Transcript["add"]>[0],
-    value: string,
-    delta = false,
-  ) {
-    log.add(kind, value, delta);
-    if (active) repaint();
-  }
-  const display = {
-    onPrompt: (value: string) => {
-      add("prompt", value);
-      history.push(value);
-      recall = history.length;
+  let edit: (value: string) => void = ignore;
+  const transcript = new TranscriptView();
+  const history = new PromptHistory();
+
+  const display: ChatDisplay = {
+    onPrompt(value) {
+      transcript.log.add("prompt", value);
+      history.add(value);
     },
-    onText: (value: string) => {
-      activity = "Writing";
-      add("text", value, true);
-    },
-    onThinking: (value: string) => {
-      activity = "Thinking";
-      add("thinking", value, true);
-    },
-    onCommand: (value: string) => {
-      activity = "Running bash";
-      add("command", value);
-    },
-    onOutput: (value: string, isError: boolean) => {
-      activity = "Waiting";
-      add(isError ? "errorOutput" : "output", value);
-    },
+    onText: (value) => transcript.log.add("text", value, true),
+    onThinking: (value) => transcript.log.add("thinking", value, true),
+    onCommand: (value) => transcript.log.add("command", value),
+    onOutput: (value, isError) =>
+      transcript.log.add(isError ? "errorOutput" : "output", value),
   };
   replay(provider, session, display);
 
-  function quit() {
-    closing = true;
-    if (active) active.abort();
-    else close();
+  const turns = createTurns({
+    provider,
+    session: () => session,
+    display,
+    notice: (value) => transcript.log.add("notice", value),
+    onStart: () => transcript.scrollToEnd(),
+    restore: (queued) => edit(draft ? `${queued}\n\n${draft}` : queued),
+    redraw,
+    close,
+  });
+
+  function toggleReader() {
+    mode = mode === "reader" ? "chat" : "reader";
   }
+
+  function find() {
+    findOrigin = mode;
+    mode = "find";
+  }
+
   function fresh() {
-    if (active) {
+    if (turns.busy) {
       feedback = "Finish or cancel the current turn first";
       return;
     }
     session = newSession<Message>(session.cwd, session.provider);
-    log = new Transcript();
-    readerAnchor = undefined;
-    history.length = 0;
-    recall = 0;
-    parkedDraft = "";
-    draft = "";
-    edit?.("");
+    transcript.reset();
+    history.clear();
+    edit("");
     feedback = "";
     mode = "chat";
   }
-  async function send(value: string) {
+
+  function send(value: string) {
     const prompt = value.trim();
     if (!prompt) return;
-    if (active) {
-      feedback = "Draft kept · send when this turn finishes";
-      return;
-    }
-    if (prompt === "/exit") {
-      quit();
-      return;
-    }
-    if (prompt === "/new") {
-      fresh();
-      return;
-    }
+    if (prompt === "/exit") return turns.quit();
+    if (prompt === "/new") return fresh();
+    edit("");
     if (prompt === "/help") {
-      edit?.("");
       palette = true;
       return;
     }
-    edit?.("");
-    parkedDraft = "";
+    history.unpark();
     feedback = "";
-    display.onPrompt(prompt);
-    scrollTo?.(Number.MAX_SAFE_INTEGER);
-    activity = "Waiting";
-    const controller = new AbortController();
-    active = controller;
-    redraw();
-    try {
-      const stop = await run(
-        provider,
-        session,
-        prompt,
-        display,
-        controller.signal,
-      );
-      if (stop === "refused") add("notice", "The model declined to continue.");
-      if (stop === "truncated")
-        add("notice", "The reply hit the output limit and was dropped.");
-    } catch (cause) {
-      add(
-        "notice",
-        controller.signal.aborted ? "Turn cancelled." : describe(cause),
-      );
-    } finally {
-      active = undefined;
-      clearTimeout(paintTimer);
-      paintTimer = undefined;
-      if (closing) close();
-      else redraw();
-    }
+    turns.submit(prompt);
   }
 
-  function reader() {
-    if (mode === "reader") {
-      readerAnchor = log.anchor(offset);
-      mode = "chat";
-      return;
-    }
-    mode = "reader";
-    restoreReader = true;
-  }
-  function find() {
-    findOrigin = mode === "reader" ? "reader" : "chat";
-    if (mode === "reader") readerAnchor = log.anchor(offset);
-    mode = "find";
-    search = undefined;
-  }
   function action(name: string, frame: Frame) {
     palette = false;
     feedback = "";
-    if (name === "reader") reader();
+    if (name === "reader") toggleReader();
     if (name === "find") find();
     if (name === "new") fresh();
-    if (name === "exit") quit();
+    if (name === "exit") turns.quit();
     if (name === "copy") {
-      const last = log.entries.findLast((entry) => entry.kind === "text");
+      const entries = transcript.log.entries;
+      const last = entries.findLast((entry) => entry.kind === "text");
       if (last) frame.copy(last.body);
       feedback = last ? "Latest reply copied" : "No reply to copy";
     }
-    frame.redraw();
   }
-  function transcript(frame: Frame, rect: Rect) {
-    const reading = mode === "reader";
-    if (reading && !restoreReader && readerWidth !== rect.columns) {
-      readerAnchor = log.anchor(offset);
-      restoreReader = true;
-    }
-    if (reading) readerWidth = rect.columns;
-    log.layout(frame, rect.columns - 1, reading, reading && source);
-    const total = log.rows.length + (reading ? Math.max(0, rect.rows - 1) : 0);
-    ScrollArea.Root(
-      frame,
-      {
-        id: reading ? "reader" : "conversation",
-        label: "Transcript",
-        total,
-        stickToEnd: !reading,
+
+  function openSearch(frame: Frame, columns: number) {
+    return transcriptSearch(
+      transcript.searchRows(frame, columns),
+      (row, query) => {
+        transcript.jumpTo(row, query);
+        mode = "reader";
+        search = undefined;
       },
-      (root) => {
-        scroll = root.api.scroll;
-        scrollTo = root.api.scrollTo;
-        ScrollArea.Viewport(root, rect, (part) => {
-          if (reading && restoreReader) {
-            root.api.scrollTo(
-              readerAnchor
-                ? log.position(readerAnchor)
-                : Math.max(0, log.rows.length - rect.rows),
-            );
-            restoreReader = false;
-          }
-          offset = root.api.offset();
-          const topSpace = reading
-            ? 0
-            : Math.max(0, part.rect.rows - log.rows.length);
-          drawLines(
-            frame,
-            {
-              ...part.rect,
-              y: part.rect.y + topSpace,
-              rows: part.rect.rows - topSpace,
-            },
-            log.rows,
-            offset,
-          );
-        });
+      () => {
+        mode = findOrigin;
+        search = undefined;
       },
     );
   }
 
+  function status() {
+    const { inputTokens, outputTokens } = session.usage;
+    return inputTokens || outputTokens
+      ? statusLine(provider, session)
+      : `${provider.model} ${provider.effort}`;
+  }
+
   function view(frame: Frame) {
-    const padded = inset(frame.rect, [0, frame.rect.columns >= 55 ? 2 : 0]);
-    const area =
-      mode === "chat" ? center(padded, CHAT_COLUMNS, padded.rows) : padded;
+    const area = chatArea(frame.rect);
     if (mode === "find") {
-      if (!search) {
-        const [content] = readerColumns(area);
-        log.layout(frame, content.columns - 1, true, source);
-        search = transcriptSearch(
-          log.rows,
-          (row) => {
-            mode = "reader";
-            readerAnchor = log.anchor(row);
-            restoreReader = true;
-            search = undefined;
-          },
-          () => {
-            mode = findOrigin;
-            restoreReader = mode === "reader";
-            search = undefined;
-          },
-        );
-      }
+      search ??= openSearch(frame, area.columns - 1);
       search.view(frame);
       return;
     }
     const reading = mode === "reader";
-    const [head, body, , stats, composer, hints] = split(area, "rows", [
-      reading ? 1 : 0,
-      -1,
-      !reading && area.rows >= 12 ? 1 : 0,
-      !reading && area.rows >= 7 ? 1 : 0,
-      reading
-        ? 0
-        : Math.min(
-            area.rows <= 5 ? 1 : 6,
-            Math.max(3, wrap(draft, Math.max(1, area.columns - 2)).length + 2),
-          ),
-      area.rows > 3 ? 1 : 0,
-    ]);
+    const [head, body, , pending, stats, composer, hints] = split(
+      area,
+      "rows",
+      [
+        reading ? 1 : 0,
+        -1,
+        !reading && area.rows >= 12 ? 1 : 0,
+        reading ? 0 : Math.min(turns.queued.length, 3),
+        !reading && area.rows >= 7 ? 1 : 0,
+        reading ? 0 : composerRows(draft, area),
+        area.rows > 3 ? 1 : 0,
+      ],
+    );
     if (reading) {
-      text(
-        frame,
-        head.x,
-        head.y,
-        `Transcript  ·  ${session.id}`,
-        frame.theme.heading,
-        head,
-      );
+      const title = `Transcript  ·  ${session.id}`;
+      text(frame, head.x, head.y, title, frame.theme.heading, head);
     } else {
-      const field =
-        composer.rows >= 3
-          ? drawBox(frame.cells, composer, {
-              border: "rounded",
-              title: active ? activity : "Message",
-              style: frame.styles.style(
-                active ? frame.theme.code : frame.theme.primary,
-              ),
-            })
-          : composer;
-      Textarea.Root(
-        frame,
-        {
-          id: "message",
-          label: "Message",
-          value: draft,
-          placeholder: active
-            ? "Draft your next message…"
-            : "Ask about this workspace…",
-          onValueChange(value) {
-            draft = value;
-            feedback = "";
-          },
-          onSubmit(value) {
-            void send(value);
-          },
+      edit = drawComposer(frame, composer, {
+        draft,
+        title: turns.busy ? turns.activity : "Message",
+        placeholder: turns.busy
+          ? "Steer the agent…"
+          : "Ask about this workspace…",
+        onValueChange(value, details) {
+          if (!draft && details.key && typed(details.key, "?")) {
+            details.cancel();
+            palette = true;
+            return;
+          }
+          draft = value;
+          feedback = "";
         },
-        (root) => {
-          edit = root.api.setValue;
-          Textarea.Field(root, field);
-        },
-      );
-      if (stats.rows) {
-        const workspace = basename(session.cwd) || session.cwd;
-        const { inputTokens, outputTokens } = session.usage;
-        const model =
-          inputTokens || outputTokens
-            ? statusLine(provider, session)
-            : `${provider.model} ${provider.effort}`;
-        const prefix =
-          stats.columns >= 55 ? `${truncate(workspace, 24)}  ·  ` : "";
-        text(
-          frame,
-          stats.x,
-          stats.y,
-          truncate(prefix + model, stats.columns),
-          frame.theme.muted,
-        );
-      }
-    }
-    const [content, outline] = reading ? readerColumns(body) : [body];
-    transcript(frame, content);
-    if (outline && log.prompts.length) {
-      const box = drawBox(frame.cells, outline, {
-        title: "Prompts",
-        border: "rounded",
-        style: frame.styles.style(frame.theme.muted),
+        onSubmit: send,
       });
-      const selected = String(
-        Math.max(0, upperBound(log.promptRows, offset) - 1),
-      );
-      const visit = (value: string) => {
-        scrollTo?.(log.promptRows[Number(value)]);
-        feedback = "";
-      };
-      Listbox.Root(
-        frame,
-        {
-          id: "outline",
-          label: "Prompts",
-          items: log.prompts,
-          value: selected,
-          highlighted: selected,
-          onHighlight: visit,
-          onValueChange: visit,
-        },
-        (root) => Listbox.Content(root, box),
-      );
+      drawQueued(frame, pending, turns.queued);
+      mutedLine(frame, stats, status());
     }
-    if (hints.rows) {
-      const pos = upperBound(log.promptRows, offset);
-      const hint = reading
-        ? `{ } prompts ${pos}/${log.promptRows.length}   [ ] outputs   / find   v ${source ? "render" : "source"}   y copy   Esc chat`
-        : active
-          ? "Esc cancel   Ctrl+O transcript   F1 actions"
-          : "Enter send   Ctrl+J newline   Ctrl+O transcript   F1 actions";
-      text(
-        frame,
-        hints.x,
-        hints.y,
-        truncate(feedback || hint, hints.columns),
-        frame.theme.muted,
-      );
+    transcript.draw(frame, body, reading);
+    if (reading) {
+      mutedLine(frame, hints, feedback || transcript.hint());
+    } else {
+      const place = feedback || basename(session.cwd) || session.cwd;
+      mutedLine(frame, hints, place, draft ? "" : "? for actions");
     }
     if (palette) {
-      Dialog.Root(
+      drawActions(
         frame,
-        {
-          id: "actions",
-          title: "Actions",
-          open: true,
-          onOpenChange(open) {
-            palette = open;
-          },
-        },
-        (dialog) =>
-          Dialog.Content(
-            dialog,
-            center(
-              area,
-              Math.min(48, area.columns),
-              Math.min(actions.length + 2, area.rows),
-            ),
-            (panel) =>
-              Listbox.Root(
-                frame,
-                {
-                  id: "action",
-                  label: "Action",
-                  items: actions,
-                  onValueChange(name) {
-                    action(name, frame);
-                  },
-                },
-                (list) => Listbox.Content(list, panel.rect),
-              ),
-          ),
+        area,
+        (name) => action(name, frame),
+        () => (palette = false),
       );
     }
   }
 
+  function readerKeys(key: Key, frame: Frame) {
+    if (key.name === "escape" || typed(key, "q")) {
+      feedback = "";
+      toggleReader();
+      return true;
+    }
+    if (typed(key, "/")) {
+      find();
+      return true;
+    }
+    const said = transcript.readerKey(key, frame);
+    if (said === undefined) return false;
+    feedback = said;
+    return true;
+  }
+
+  function chatKeys(key: Key) {
+    if (key.name === "escape" && turns.busy) {
+      turns.cancel();
+      return true;
+    }
+    if (matchesShortcut(key, "ctrl+d") && !draft) {
+      turns.quit();
+      return true;
+    }
+    if (key.name === "pageup" || key.name === "pagedown") {
+      return transcript.page(key);
+    }
+    const back = key.name === "up" || matchesShortcut(key, "ctrl+p");
+    const forward = key.name === "down" || matchesShortcut(key, "ctrl+n");
+    const queued = back && !draft ? turns.unqueue() : undefined;
+    if (queued !== undefined) {
+      edit(queued);
+      return true;
+    }
+    if (back || forward) {
+      edit(history.step(back, draft));
+      return true;
+    }
+    return false;
+  }
+
   function keys(key: Key, frame: Frame) {
     if (matchesShortcut(key, "ctrl+c")) {
-      quit();
+      turns.quit();
       return true;
     }
     if (mode === "find") return search?.keys(key) ?? false;
     if (matchesShortcut(key, "ctrl+o")) {
       feedback = "";
-      reader();
+      toggleReader();
       return true;
     }
     if (matchesShortcut(key, "ctrl+f")) {
@@ -460,93 +274,15 @@ export function chatScreen<Message>(
       find();
       return true;
     }
-    if (key.name === "f1") {
+    if (key.name === "f1" || (mode === "reader" && typed(key, "?"))) {
       palette = true;
       return true;
     }
-    if (mode === "reader") {
-      if (key.name === "escape" || key.text === "q") {
-        feedback = "";
-        reader();
-        return true;
-      }
-      if (key.text === "v") {
-        readerAnchor = log.anchor(offset);
-        restoreReader = true;
-        source = !source;
-        feedback = "";
-        return true;
-      }
-      if (key.text === "y") {
-        const entry = log.entries[log.anchor(offset).entry];
-        if (entry) {
-          frame.copy(entry.body);
-          feedback = "Entry copied";
-        }
-        return true;
-      }
-      if (key.text === "/") {
-        find();
-        return true;
-      }
-      if (key.name === "char" && !key.ctrl && "{}[]".includes(key.text)) {
-        const prompts = key.text === "{" || key.text === "}";
-        const rows = prompts ? log.promptRows : log.outputRows;
-        const next = key.text === "}" || key.text === "]";
-        const at = next
-          ? upperBound(rows, offset)
-          : upperBound(rows, offset - 1) - 1;
-        if (rows[at] !== undefined) {
-          scrollTo?.(rows[at]);
-          feedback = "";
-        } else
-          feedback = `No ${next ? "later" : "earlier"} ${prompts ? "prompt" : "tool output"}`;
-        return true;
-      }
-      return false;
-    }
-    if (key.name === "escape" && active) {
-      active.abort();
-      return true;
-    }
-    if (matchesShortcut(key, "ctrl+d") && !draft) {
-      quit();
-      return true;
-    }
-    if (key.name === "pageup" || key.name === "pagedown")
-      return scroll?.(key) ?? false;
-    if (
-      key.name === "up" ||
-      key.name === "down" ||
-      matchesShortcut(key, "ctrl+p") ||
-      matchesShortcut(key, "ctrl+n")
-    ) {
-      if (recall === history.length) parkedDraft = draft;
-      recall = Math.max(
-        0,
-        Math.min(
-          history.length,
-          recall +
-            (key.name === "up" || matchesShortcut(key, "ctrl+p") ? -1 : 1),
-        ),
-      );
-      edit?.(history[recall] ?? parkedDraft);
-      return true;
-    }
-    return false;
+    return mode === "reader" ? readerKeys(key, frame) : chatKeys(key);
   }
-  const options: AppOptions = {
-    view,
-    keys,
-    mouse: true,
-    theme: {
-      ...defaultTheme,
-      primary: { fg: 6, bold: true },
-      border: { fg: 6 },
-      code: { fg: 3 },
-    },
-  };
-  return { options, cancel: () => active?.abort() };
+
+  const options: AppOptions = { view, keys, mouse: true, theme };
+  return { options, cancel: turns.cancel };
 }
 
 export async function terminalChat<Message>(
@@ -566,9 +302,11 @@ export async function terminalChat<Message>(
     output: process.stderr,
   });
   process.once("exit", screen.cancel);
+  const tick = setInterval(() => app.redraw(), 1000);
   try {
     await done.promise;
   } finally {
+    clearInterval(tick);
     process.off("exit", screen.cancel);
     app.stop();
   }

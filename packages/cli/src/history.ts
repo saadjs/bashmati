@@ -1,11 +1,12 @@
-import { bashInput, type Provider, type Session } from "@bashmati/core";
+import {
+  bashInput,
+  type Provider,
+  type RunHooks,
+  type Session,
+} from "@bashmati/core";
 
-export type ChatDisplay = {
+export type ChatDisplay = Omit<RunHooks, "steer"> & {
   onPrompt: (text: string) => void;
-  onText: (text: string) => void;
-  onThinking: (text: string) => void;
-  onCommand: (text: string) => void;
-  onOutput: (text: string, isError: boolean) => void;
 };
 
 export function replay<Message>(
