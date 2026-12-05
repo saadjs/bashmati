@@ -73,7 +73,7 @@ function sessionSchema<Message>() {
   });
 }
 
-function homeDirectory(): string {
+export function homeDirectory(): string {
   return process.env.BASHMATI_HOME ?? join(homedir(), ".bashmati");
 }
 

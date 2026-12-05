@@ -14,6 +14,7 @@ type BashInput = z.infer<typeof bashInput>;
 type BashOutput = {
   output: string;
   isError: boolean;
+  code: number | null;
 };
 
 export const bashTool: ToolSpec = {
@@ -92,6 +93,7 @@ export function runBash(
       resolve({
         output: `could not start bash: ${cause.message}`,
         isError: true,
+        code: null,
       });
     });
 
@@ -110,6 +112,7 @@ export function runBash(
       resolve({
         output: `${capture.text()}${note}`.trim() || "(no output)",
         isError: timedOut || code !== 0,
+        code,
       });
     });
   });

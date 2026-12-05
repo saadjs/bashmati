@@ -56,8 +56,33 @@ node packages/cli/src/main.ts -m haiku -e low         # pick model and effort
 claude-haiku-5-5 low ↑47K ↓8 R47K W0 CH100% $0.0005 2.4%/1M cache 4:08
 ```
 
-Model, effort, input, output, cache read, cache write, cache hit rate, cost, context used, and time
-left on the prompt cache (or what re-warming it will cost once it has gone cold).
+model · effort · ↑in ↓out · R cache read · W cache write · CH hit rate · cost · context · cache TTL
+(or re-warm cost once cold)
+
+## Hooks
+
+Executables named `before-bash` or `before-stop`, in either of these directories:
+
+| Directory                              | Runs             |
+| -------------------------------------- | ---------------- |
+| `${BASHMATI_HOME:-~/.bashmati}/hooks/` | in every project |
+| `.bashmati/hooks/`                     | in this project  |
+
+If both have one, both run in parallel, in the project directory.
+
+| Hook          | Runs                                 | Exit 2                                                          | Exit 0   |
+| ------------- | ------------------------------------ | --------------------------------------------------------------- | -------- |
+| `before-bash` | before each command, with it as `$1` | blocks the command, output to the model                         | runs it  |
+| `before-stop` | when the model is done               | output to the model, it continues; 4th time: run fails (exit 1) | it stops |
+
+Other exits, non-executable, or >10 min: reported to you, ignored.
+
+`.bashmati/hooks/before-stop`:
+
+```bash
+#!/bin/bash
+out=$(npm test 2>&1) || { echo "$out" | tail -50; exit 2; }
+```
 
 ## Sessions
 
@@ -65,7 +90,7 @@ left on the prompt cache (or what re-warming it will cost once it has gone cold)
 ${BASHMATI_HOME:-~/.bashmati}/sessions/<cwd>/<timestamp>-<random>.json
 ```
 
-Saved only when the history is complete, so an interrupted run can be continued.
+Saved only at complete history; interrupted runs can be continued.
 
 ## Layout
 
@@ -83,7 +108,7 @@ pnpm check    # oxfmt, oxlint, tsc
 pnpm test     # offline terminal interaction tests
 ```
 
-Code comments are a lint error (`lint/no-comments.ts`); a `#!` line is allowed.
+No code comments (`lint/no-comments.ts`), `#!` excepted.
 
 ## Adding a provider
 
@@ -98,4 +123,4 @@ Code comments are a lint error (`lint/no-comments.ts`); a `#!` line is allowed.
 | `turn`        | run one model turn; stream text and thinking; report token usage and cost |
 | `history`     | turn saved messages into prompts, text, thinking, tool calls and results  |
 
-Copy `packages/providers/anthropic` and add it to the CLI's dependencies.
+Template: `packages/providers/anthropic`. Add to CLI dependencies.

@@ -64,6 +64,20 @@ export function createTurns<Message>(options: TurnOptions<Message>) {
       repaint();
       return [note];
     },
+    onNotice(text) {
+      options.notice(text);
+      repaint();
+    },
+    skipStopCheck: () => queued.length > 0,
+    onCheck() {
+      activity = "Checking";
+      options.redraw();
+    },
+    onStopFeedback(message) {
+      activity = "Waiting";
+      display.onPrompt(message);
+      repaint();
+    },
   };
 
   async function start(prompt: string) {
@@ -88,8 +102,10 @@ export function createTurns<Message>(options: TurnOptions<Message>) {
         options.notice("The reply hit the output limit and was dropped.");
     } catch (cause) {
       failed = true;
-      const aborted = controller.signal.aborted;
-      options.notice(aborted ? "Turn cancelled." : describe(cause));
+      if (!controller.signal.aborted) options.notice(describe(cause));
+      else if (activity === "Checking")
+        options.notice("Check cancelled. The reply was kept.");
+      else options.notice("Turn cancelled.");
     } finally {
       active = undefined;
       clearTimeout(paintTimer);

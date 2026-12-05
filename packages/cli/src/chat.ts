@@ -4,13 +4,24 @@ import { replay } from "./history.ts";
 import { describe, dim, display, print } from "./output.ts";
 import { statusLine } from "./status.ts";
 
+const quoted = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");
+
 export async function runPrompt<Message>(
   provider: Provider<Message>,
   session: Session<Message>,
   prompt: string,
 ): Promise<boolean> {
   try {
-    const stop = await run(provider, session, prompt, display);
+    const stop = await run(provider, session, prompt, {
+      ...display,
+      onNotice: (text) => print("note", `\n[hook] ${text}\n`),
+      onCheck: () => print("note", dim("\nRunning before-stop hooks…\n")),
+      onStopFeedback: (message) => print("note", `\n${quoted(message)}\n`),
+    });
 
     print("text", "\n");
 
@@ -60,7 +71,7 @@ export async function chat<Message>(
     ...display,
     onPrompt(text) {
       if (!firstPrompt) print("text", "\n\n");
-      print("note", `> ${text}\n`);
+      print("note", `${quoted(text)}\n`);
       firstPrompt = false;
     },
   });

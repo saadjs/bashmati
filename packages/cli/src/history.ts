@@ -5,7 +5,10 @@ import {
   type Session,
 } from "@bashmati/core";
 
-export type ChatDisplay = Omit<RunHooks, "steer"> & {
+export type ChatDisplay = Pick<
+  RunHooks,
+  "onText" | "onThinking" | "onCommand" | "onOutput"
+> & {
   onPrompt: (text: string) => void;
 };
 
