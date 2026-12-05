@@ -29,7 +29,8 @@ unless a flag changes them, and keeps its provider.
 
 ## Chat
 
-Bashmati opens a full-screen chat in a terminal. Replies render as Markdown as they arrive.
+Bashmati opens a full-screen chat in a terminal. The conversation grows upward from the composer,
+and replies render as Markdown as they arrive.
 The composer accepts multiline pastes and keeps your next draft available while a turn runs.
 A positional prompt runs once, and piped input reads one prompt per line. The interactive
 interface uses the [TUI SDK](https://tui-sdk.dev/docs).

@@ -103,9 +103,12 @@ export class Transcript {
     for (let i = this.dirty; i < this.entries.length; i++) {
       const { kind, body } = this.entries[i];
       this.offsets[i] = this.rows.length;
-      if (i > 0) this.rows.push([]);
-      if (kind === "prompt") this.promptRows.push(this.rows.length);
+      if (kind === "thinking" && !expanded) continue;
       const output = kind === "output" || kind === "errorOutput";
+      const command = this.entries[i - 1];
+      const pairedOutput = output && command?.kind === "command";
+      if (this.rows.length && (expanded || !pairedOutput)) this.rows.push([]);
+      if (kind === "prompt") this.promptRows.push(this.rows.length);
       if (output) this.outputRows.push(this.rows.length);
       const theme = frame.theme;
       const style = frame.styles.style(
@@ -119,17 +122,15 @@ export class Transcript {
           notice: theme.destructive,
         }[kind],
       );
-      const folded = kind === "thinking" && !expanded;
-      this.rows.push([
-        {
-          text:
-            output && this.entries[i - 1]?.kind === "command"
-              ? `${labels[kind]}  ·  ${this.entries[i - 1].body.split("\n", 1)[0]}`
-              : labels[kind] + (folded ? "  ·  collapsed" : ""),
-          style,
-        },
-      ]);
-      if (folded) continue;
+      const gutter =
+        !expanded && kind === "prompt" && width > 4
+          ? [{ text: "▏ ", style }]
+          : [];
+      const title =
+        expanded && pairedOutput
+          ? `${labels[kind]}  ·  ${command.body.split("\n", 1)[0]}`
+          : labels[kind];
+      this.rows.push([...gutter, { text: title, style }]);
       if (kind === "text" && !source) {
         // The SDK caches by source. Give each message its own parser so streaming prefixes can be freed.
         const lines = createMarkdown(frame.styles, theme).lines(body, width);
@@ -141,8 +142,8 @@ export class Transcript {
         output && !expanded ? Math.min(lines.length, 5) : lines.length;
       const bodyStyle = kind === "prompt" || kind === "text" ? 0 : style;
       for (let line = 0; line < limit; line++) {
-        for (const part of wrap(lines[line], width))
-          this.rows.push([{ text: part, style: bodyStyle }]);
+        for (const part of wrap(lines[line], width - (gutter.length ? 2 : 0)))
+          this.rows.push([...gutter, { text: part, style: bodyStyle }]);
       }
       if (limit < lines.length) {
         this.rows.push([

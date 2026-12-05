@@ -131,6 +131,38 @@ test("reader preserves location through resize, copies raw entries, and shows Ma
   assert.equal(app.find("## Findings"), null);
 });
 
+test("chat keeps its newest text just above the composer as the terminal grows", () => {
+  const empty = fixture(0, 160);
+  const status = empty.find("test low");
+  assert.ok(status && status.x >= 30);
+  assert.ok(
+    empty
+      .screen()
+      .slice(0, status.y)
+      .every((line) => !line.trim()),
+  );
+  assert.ok(empty.find("Ask about this workspace"));
+  assert.equal(empty.find("↑0"), null);
+
+  const app = fixture(1, 160);
+  app.resize(160, 32);
+  const reply = app.find("The module 0 is ready.");
+  const composer = app.find("Message");
+  assert.ok(reply && composer);
+  assert.equal(reply.y, composer.y - 3);
+  assert.equal(app.screen()[0].trim(), "");
+  assert.equal(app.find("Thinking"), null);
+  assert.ok(app.find("Investigate module 0"));
+
+  app.resize(70, 9);
+  assert.ok(app.find("The module 0 is ready."));
+  const scrollback = fixture(8, 100);
+  scrollback.press("pageup");
+  assert.equal(scrollback.find("The module 7 is ready."), null);
+  scrollback.press("pagedown");
+  assert.ok(scrollback.find("The module 7 is ready."));
+});
+
 test(
   "cancelling bash stops its process and leaves the next draft editable",
   { timeout: 5000 },
@@ -176,6 +208,10 @@ test(
       const app = createTestApp({ ...screen.options, columns: 90, rows: 25 });
       app.type("Run the tool");
       app.press("enter");
+      const prompt = app.find("Run the tool");
+      const composer = app.find("Waiting");
+      assert.ok(prompt && composer);
+      assert.equal(prompt.y, composer.y - 3);
       const pidFile = join(dir, "child.pid");
       try {
         await waitFor(() => existsSync(pidFile));

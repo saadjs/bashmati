@@ -6,7 +6,6 @@ import {
   Dialog,
   drawBox,
   drawLines,
-  drawMeter,
   inset,
   Listbox,
   matchesShortcut,
@@ -29,6 +28,8 @@ import { Transcript, upperBound } from "./transcript.ts";
 import { transcriptSearch } from "./transcript-search.ts";
 
 type View = "chat" | "reader" | "find";
+
+const CHAT_COLUMNS = 100;
 
 const actions = [
   { value: "reader", label: "Full transcript             Ctrl+O" },
@@ -244,14 +245,28 @@ export function chatScreen<Message>(
             restoreReader = false;
           }
           offset = root.api.offset();
-          drawLines(frame, part.rect, log.rows, offset);
+          const topSpace = reading
+            ? 0
+            : Math.max(0, part.rect.rows - log.rows.length);
+          drawLines(
+            frame,
+            {
+              ...part.rect,
+              y: part.rect.y + topSpace,
+              rows: part.rect.rows - topSpace,
+            },
+            log.rows,
+            offset,
+          );
         });
       },
     );
   }
 
   function view(frame: Frame) {
-    const area = inset(frame.rect, [0, frame.rect.columns >= 55 ? 2 : 0]);
+    const padded = inset(frame.rect, [0, frame.rect.columns >= 55 ? 2 : 0]);
+    const area =
+      mode === "chat" ? center(padded, CHAT_COLUMNS, padded.rows) : padded;
     if (mode === "find") {
       if (!search) {
         const [content] = readerColumns(area);
@@ -275,11 +290,11 @@ export function chatScreen<Message>(
       return;
     }
     const reading = mode === "reader";
-    const tall = area.rows >= 12;
-    const [head, body, stats, composer, hints] = split(area, "rows", [
-      1,
+    const [head, body, , stats, composer, hints] = split(area, "rows", [
+      reading ? 1 : 0,
       -1,
-      !reading && tall ? 1 : 0,
+      !reading && area.rows >= 12 ? 1 : 0,
+      !reading && area.rows >= 7 ? 1 : 0,
       reading
         ? 0
         : Math.min(
@@ -288,26 +303,16 @@ export function chatScreen<Message>(
           ),
       area.rows > 3 ? 1 : 0,
     ]);
-    const brandEnd = text(
-      frame,
-      head.x,
-      head.y,
-      "▰ bashmati",
-      frame.theme.primary,
-    );
-    text(
-      frame,
-      brandEnd + 2,
-      head.y,
-      truncate(
-        reading
-          ? `Transcript  /  ${session.id}`
-          : `${basename(session.cwd) || session.cwd}  /  ${session.title || "New session"}`,
-        Math.max(1, head.columns - 13),
-      ),
-      frame.theme.heading,
-    );
-    if (!reading) {
+    if (reading) {
+      text(
+        frame,
+        head.x,
+        head.y,
+        `Transcript  ·  ${session.id}`,
+        frame.theme.heading,
+        head,
+      );
+    } else {
       const field =
         composer.rows >= 3
           ? drawBox(frame.cells, composer, {
@@ -341,21 +346,21 @@ export function chatScreen<Message>(
         },
       );
       if (stats.rows) {
-        const meter = provider.contextWindow && area.columns >= 94 ? 10 : 0;
-        const [info, bar] = split(stats, "columns", [-1, meter], meter ? 1 : 0);
+        const workspace = basename(session.cwd) || session.cwd;
+        const { inputTokens, outputTokens } = session.usage;
+        const model =
+          inputTokens || outputTokens
+            ? statusLine(provider, session)
+            : `${provider.model} ${provider.effort}`;
+        const prefix =
+          stats.columns >= 55 ? `${truncate(workspace, 24)}  ·  ` : "";
         text(
           frame,
-          info.x,
-          info.y,
-          truncate(statusLine(provider, session), info.columns),
+          stats.x,
+          stats.y,
+          truncate(prefix + model, stats.columns),
           frame.theme.muted,
         );
-        if (meter)
-          drawMeter(
-            frame,
-            bar,
-            session.usage.contextTokens / provider.contextWindow!,
-          );
       }
     }
     const [content, outline] = reading ? readerColumns(body) : [body];
@@ -385,17 +390,6 @@ export function chatScreen<Message>(
           onValueChange: visit,
         },
         (root) => Listbox.Content(root, box),
-      );
-    }
-    if (!log.entries.length && body.rows >= 5) {
-      const y = body.y + Math.floor(body.rows / 2) - 1;
-      text(frame, body.x + 1, y, "Start a conversation", frame.theme.heading);
-      text(
-        frame,
-        body.x + 1,
-        y + 1,
-        truncate(session.cwd, body.columns - 2),
-        frame.theme.muted,
       );
     }
     if (hints.rows) {
