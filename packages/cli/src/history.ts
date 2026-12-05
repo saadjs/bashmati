@@ -1,26 +1,23 @@
 import { bashInput, type Provider, type Session } from "@bashmati/core";
-import { display, print } from "./output.ts";
 
-export function showHistory<Message>(
+export type ChatDisplay = {
+  onPrompt: (text: string) => void;
+  onText: (text: string) => void;
+  onThinking: (text: string) => void;
+  onCommand: (text: string) => void;
+  onOutput: (text: string, isError: boolean) => void;
+};
+
+export function replay<Message>(
   provider: Provider<Message>,
   session: Session<Message>,
+  display: ChatDisplay,
 ) {
-  if (session.messages.length === 0) {
-    return;
-  }
-
   const commands = new Map<string, string>();
-  let first = true;
-
   for (const item of provider.history(session.messages)) {
     switch (item.kind) {
       case "prompt":
-        if (!first) {
-          print("text", "\n\n");
-        }
-
-        first = false;
-        print("note", `> ${item.text}\n`);
+        display.onPrompt(item.text);
         break;
       case "text":
         display.onText(item.text);
@@ -30,25 +27,21 @@ export function showHistory<Message>(
         break;
       case "call": {
         const input = bashInput.safeParse(item.call.input);
-
-        if (input.success) {
-          commands.set(item.call.id, input.data.command);
-        }
-
+        commands.set(
+          item.call.id,
+          input.success ? input.data.command : "(invalid bash input)",
+        );
         break;
       }
       case "result": {
         const command = commands.get(item.result.id);
-
         if (command !== undefined) {
           display.onCommand(command);
-          display.onOutput(item.result.output);
         }
-
+        display.onOutput(item.result.output, item.result.isError);
+        commands.delete(item.result.id);
         break;
       }
     }
   }
-
-  print("text", "\n");
 }

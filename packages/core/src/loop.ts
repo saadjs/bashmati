@@ -7,29 +7,30 @@ type Hooks = {
   onText: (delta: string) => void;
   onThinking: (delta: string) => void;
   onCommand: (command: string) => void;
-  onOutput: (output: string) => void;
+  onOutput: (output: string, isError: boolean) => void;
 };
 
 async function runCall(
   call: ToolCall,
   cwd: string,
   hooks: Hooks,
+  signal?: AbortSignal,
 ): Promise<ToolResult> {
   const input = bashInput.safeParse(call.input);
 
   if (!input.success) {
-    return {
-      id: call.id,
-      output: `invalid input:\n${z.prettifyError(input.error)}`,
-      isError: true,
-    };
+    const output = `invalid input:\n${z.prettifyError(input.error)}`;
+    hooks.onCommand("(invalid bash input)");
+    hooks.onOutput(output, true);
+    return { id: call.id, output, isError: true };
   }
 
   hooks.onCommand(input.data.command);
 
-  const { output, isError } = await runBash(input.data, cwd);
+  const { output, isError } = await runBash(input.data, cwd, signal);
 
-  hooks.onOutput(output);
+  signal?.throwIfAborted();
+  hooks.onOutput(output, isError);
 
   return { id: call.id, output, isError };
 }
@@ -39,6 +40,7 @@ export async function run<Message>(
   session: Session<Message>,
   prompt: string,
   hooks: Hooks,
+  signal?: AbortSignal,
 ): Promise<StopReason> {
   const system = `You are a coding agent with a bash tool. Working directory: ${session.cwd}`;
 
@@ -49,13 +51,16 @@ export async function run<Message>(
   saveSession(session);
 
   for (;;) {
+    signal?.throwIfAborted();
     const turn = await provider.turn(session.messages, {
       system,
+      signal,
       tool: bashTool,
       onText: hooks.onText,
       onThinking: hooks.onThinking,
     });
 
+    signal?.throwIfAborted();
     recordUsage(session.usage, turn.usage);
 
     if (turn.stop === "done") {
@@ -71,7 +76,7 @@ export async function run<Message>(
     const results: ToolResult[] = [];
 
     for (const call of turn.calls) {
-      results.push(await runCall(call, session.cwd, hooks));
+      results.push(await runCall(call, session.cwd, hooks, signal));
     }
 
     session.messages.push(turn.message, provider.toolResults(results));

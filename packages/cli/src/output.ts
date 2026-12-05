@@ -1,5 +1,3 @@
-import { spawnSync } from "node:child_process";
-
 const PREVIEW_LINES = 5;
 
 type Entry = {
@@ -7,9 +5,7 @@ type Entry = {
   text: string;
 };
 
-export type Key = { ctrl?: boolean; name?: string };
-
-const transcript: Entry[] = [];
+let previous: Entry["kind"] | undefined;
 
 export function fail(message: string): never {
   console.error(message);
@@ -24,14 +20,14 @@ export function dim(text: string): string {
   return process.stderr.isTTY ? `\x1b[2m${text}\x1b[0m` : text;
 }
 
-function render({ kind, text }: Entry, full = false): string {
+function render({ kind, text }: Entry): string {
   if (kind === "thinking") {
-    return dim(full ? text : "Thinking...");
+    return dim("Thinking...");
   }
 
   if (kind === "output") {
     const lines = text.split(/\r?\n/);
-    const shown = full ? lines : lines.slice(0, PREVIEW_LINES);
+    const shown = lines.slice(0, PREVIEW_LINES);
     const hidden = lines.length - shown.length;
 
     if (hidden > 0) {
@@ -45,33 +41,10 @@ function render({ kind, text }: Entry, full = false): string {
 }
 
 export function print(kind: Entry["kind"], text: string) {
-  const last = transcript.at(-1);
-
-  if (kind === "thinking" && last?.kind === "thinking") {
-    last.text += text;
-
-    return;
-  }
-
-  const entry = { kind, text: last?.kind === "thinking" ? `\n${text}` : text };
-
-  transcript.push(entry);
+  if (kind === "thinking" && previous === "thinking") return;
+  const entry = { kind, text: previous === "thinking" ? `\n${text}` : text };
+  previous = kind;
   (kind === "text" ? process.stdout : process.stderr).write(render(entry));
-}
-
-export function record(line: string) {
-  transcript.push({ kind: "note", text: `> ${line}\n` });
-}
-
-export function clearTranscript() {
-  transcript.length = 0;
-}
-
-export function openPager() {
-  spawnSync("less", ["-R", "+G"], {
-    input: transcript.map((entry) => render(entry, true)).join(""),
-    stdio: ["pipe", "inherit", "inherit"],
-  });
 }
 
 export const display = {

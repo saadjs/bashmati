@@ -63,7 +63,9 @@ function killProcessGroup(child: ChildProcess) {
 export function runBash(
   { command, timeout_s }: BashInput,
   cwd: string,
+  abort?: AbortSignal,
 ): Promise<BashOutput> {
+  abort?.throwIfAborted();
   return new Promise((resolve) => {
     const child = spawn("bash", ["-c", command], {
       cwd,
@@ -71,6 +73,8 @@ export function runBash(
       stdio: ["ignore", "pipe", "pipe"],
     });
 
+    const cancel = () => killProcessGroup(child);
+    abort?.addEventListener("abort", cancel, { once: true });
     const capture = createCapture();
     let timedOut = false;
 
@@ -91,6 +95,7 @@ export function runBash(
     });
 
     child.on("close", (code, signal) => {
+      abort?.removeEventListener("abort", cancel);
       clearTimeout(timer);
 
       let note = "";

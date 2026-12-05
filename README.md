@@ -29,11 +29,34 @@ unless a flag changes them, and keeps its provider.
 
 ## Chat
 
-| Key      |                                         |
-| -------- | --------------------------------------- |
-| `ctrl+o` | whole chat in `less`, nothing collapsed |
-| `/new`   | new session, same model and effort      |
-| `/exit`  | quit                                    |
+Bashmati opens a full-screen chat in a terminal. Replies render as Markdown as they arrive.
+The composer accepts multiline pastes and keeps your next draft available while a turn runs.
+A positional prompt runs once, and piped input reads one prompt per line. The interactive
+interface uses the [TUI SDK](https://tui-sdk.dev/docs).
+
+| In chat          | Action                                                          |
+| ---------------- | --------------------------------------------------------------- |
+| Enter / Ctrl+J   | Send / insert a newline                                         |
+| ↑ / ↓            | Edit multiline input, then recall prompts at its edges          |
+| Esc              | Cancel the active model request or bash command                 |
+| Ctrl+O           | Open the full transcript with thinking and tool output expanded |
+| Ctrl+F           | Find in the full transcript                                     |
+| F1 or `/help`    | Open actions, including copying the latest reply                |
+| `/new` / `/exit` | Start a new session with the current model and effort / quit    |
+
+### Full transcript
+
+| In the reader           | Action                                                                        |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `{` / `}`               | Jump to the previous / next user prompt                                       |
+| `[` / `]`               | Jump to the previous / next tool output, with its command in the heading      |
+| `/` or Ctrl+F           | Search the expanded transcript. Use ↑ / ↓ to select a match and Enter to jump |
+| `v` / `y`               | Toggle Markdown source / copy the entry at the top of the reader              |
+| PgUp / PgDn, Home / End | Scroll by page or jump to either end                                          |
+| Esc, `q`, or Ctrl+O     | Return to the composer with your draft intact                                 |
+
+Wide terminals show a prompt outline. Click a prompt to jump to it, or Tab into the outline and use the arrows.
+The reader remembers your place when you switch back to chat.
 
 ```
 claude-haiku-5-5 low ↑47K ↓8 R47K W0 CH100% $0.0005 2.4%/1M
@@ -63,6 +86,7 @@ the folder.
 ```bash
 pnpm format   # oxfmt
 pnpm check    # oxfmt, oxlint, tsc
+node --test   # offline terminal interaction tests
 ```
 
 ## Adding a provider

@@ -97,23 +97,26 @@ const createProvider: ProviderFactory<Anthropic.MessageParam> = (options) => {
       };
     },
 
-    async turn(history, { system, tool, onText, onThinking }) {
-      const stream = client.messages.stream({
-        model,
-        max_tokens: 64000,
-        system,
-        thinking: { type: "adaptive", display: "summarized" },
-        output_config: { effort },
-        cache_control: { type: "ephemeral" },
-        messages: history,
-        tools: [
-          {
-            name: tool.name,
-            description: tool.description,
-            input_schema: { ...tool.parameters, type: "object" },
-          },
-        ],
-      });
+    async turn(history, { system, tool, onText, onThinking, signal }) {
+      const stream = client.messages.stream(
+        {
+          model,
+          max_tokens: 64000,
+          system,
+          thinking: { type: "adaptive", display: "summarized" },
+          output_config: { effort },
+          cache_control: { type: "ephemeral" },
+          messages: history,
+          tools: [
+            {
+              name: tool.name,
+              description: tool.description,
+              input_schema: { ...tool.parameters, type: "object" },
+            },
+          ],
+        },
+        { signal },
+      );
 
       stream.on("text", onText);
       stream.on("thinking", onThinking);

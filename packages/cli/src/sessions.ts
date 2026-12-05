@@ -1,6 +1,6 @@
 import { listSessions, loadSession, type Session } from "@bashmati/core";
 import { fail } from "./output.ts";
-import { pick } from "./picker.ts";
+import { select } from "tui/prompt";
 
 type SessionChoice = {
   continue?: boolean;
@@ -20,13 +20,21 @@ async function pickSession(cwd: string, ids: string[]): Promise<string> {
     fail("pick a session in a terminal, or pass -r <id>");
   }
 
-  const index = await pick(ids.map((id) => describeSession(cwd, id)));
+  const selected = await select({
+    message:
+      "Resume session (ctrl+p/ctrl+n to move, enter to pick, esc to cancel)",
+    items: ids.map((id) => ({ value: id, label: describeSession(cwd, id) })),
+    defaultValue: ids.at(-1),
+    visible: 10,
+    input: process.stdin,
+    output: process.stderr,
+  });
 
-  if (index === undefined) {
+  if (selected === null) {
     fail("no session picked");
   }
 
-  return ids[index];
+  return selected;
 }
 
 function matchSession(ids: string[], part: string): string {

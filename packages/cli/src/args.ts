@@ -17,8 +17,9 @@ With a prompt, runs it and exits. Without one, starts an interactive chat.
 
 A continued session keeps its model and effort unless a flag changes them,
 and in chat shows its history first.
-In chat, ctrl+o opens the whole chat, nothing collapsed, in less, /new
-starts a new session with the same model and effort, and /exit quits.`;
+In chat, Ctrl+O opens the full transcript. Use { and } to jump between
+prompts, [ and ] for tool outputs, / to find, and Esc to return to your draft.
+F1 shows actions, /new starts a session with the same model, and /exit quits.`;
 
 function allowBareResume(args: string[]): string[] {
   const resume = args.findIndex((arg) => arg === "-r" || arg === "--resume");

@@ -29,6 +29,9 @@ importers:
       '@bashmati/provider-anthropic':
         specifier: workspace:*
         version: link:../providers/anthropic
+      tui:
+        specifier: 0.2.0
+        version: 0.2.0
 
   packages/core:
     dependencies:
@@ -360,6 +363,10 @@ packages:
   ts-algebra@2.0.0:
     resolution: {integrity: sha512-FPAhNPFMrkwz76P7cdjdmiShwMynZYN6SgOujD1urY4oNm80Ou9oMdmbR45LotcKOXoy7wSmHkRFE6Mxbrhefw==}
 
+  tui@0.2.0:
+    resolution: {integrity: sha512-4qpO/gqSPCDb3ybgxyZEAKHS1hbV2HuaPSlNMzOaRSvVpO7eMQG2O6magU00eHpuZVwiLhBkDrCtVBHdd2i1IQ==}
+    engines: {node: '>=24'}
+
   typescript@5.9.3:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
     engines: {node: '>=14.17'}
@@ -566,6 +573,8 @@ snapshots:
   tinypool@2.2.0: {}
 
   ts-algebra@2.0.0: {}
+
+  tui@0.2.0: {}
 
   typescript@5.9.3: {}
 

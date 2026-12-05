@@ -42,6 +42,7 @@ export type HistoryItem =
   | { kind: "result"; result: ToolResult };
 
 export type TurnRequest = {
+  signal?: AbortSignal;
   system: string;
   tool: ToolSpec;
   onText: (delta: string) => void;

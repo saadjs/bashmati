@@ -1,16 +1,7 @@
 import { createInterface } from "node:readline";
 import { newSession, run, type Provider, type Session } from "@bashmati/core";
-import { showHistory } from "./history.ts";
-import {
-  clearTranscript,
-  describe,
-  dim,
-  display,
-  openPager,
-  print,
-  record,
-  type Key,
-} from "./output.ts";
+import { replay } from "./history.ts";
+import { describe, dim, display, print } from "./output.ts";
 import { statusLine } from "./status.ts";
 
 export async function runPrompt<Message>(
@@ -43,6 +34,16 @@ export async function chat<Message>(
   provider: Provider<Message>,
   first: Session<Message>,
 ) {
+  if (
+    process.stdin.isTTY &&
+    process.stdout.isTTY &&
+    process.stderr.isTTY &&
+    process.env.TERM?.toLowerCase() !== "dumb"
+  ) {
+    const { terminalChat } = await import("./terminal-chat.ts");
+    return terminalChat(provider, first);
+  }
+
   let session = first;
 
   const header = () =>
@@ -54,56 +55,34 @@ export async function chat<Message>(
     );
 
   header();
-  showHistory(provider, session);
-
-  const lines = createInterface({
-    input: process.stdin,
-    output: process.stderr,
-    prompt: "> ",
+  let firstPrompt = true;
+  replay(provider, session, {
+    ...display,
+    onPrompt(text) {
+      if (!firstPrompt) print("text", "\n\n");
+      print("note", `> ${text}\n`);
+      firstPrompt = false;
+    },
   });
+  if (session.messages.length) print("text", "\n");
 
-  let open = true;
-
-  lines.on("close", () => {
-    open = false;
-  });
-
-  process.stdin.on("keypress", (_, key: Key) => {
-    if (key.ctrl && key.name === "o") {
-      openPager();
-      lines.prompt(true);
-    }
-  });
-
-  const ask = () => {
-    print("note", dim(`\n${statusLine(provider, session)}\n`));
-    lines.prompt();
-  };
-
+  const ask = () =>
+    print("note", dim(`\n${statusLine(provider, session)}\n> `));
+  const lines = createInterface({ input: process.stdin, terminal: false });
   ask();
-
   for await (const line of lines) {
     const prompt = line.trim();
 
-    record(line);
-
     if (prompt === "/exit") {
-      lines.close();
       break;
     }
 
     if (prompt === "/new") {
       session = newSession<Message>(session.cwd, session.provider);
-      clearTranscript();
       header();
     } else if (prompt) {
-      lines.pause();
       await runPrompt(provider, session, prompt);
-      lines.resume();
     }
-
-    if (open) {
-      ask();
-    }
+    ask();
   }
 }
