@@ -88,7 +88,7 @@ const createProvider: ProviderFactory<Anthropic.MessageParam> = (options) => {
       };
     },
 
-    async turn(history, { system, tool, onText, onThinking, signal }) {
+    async turn(history, { system, tool, cache, onText, onThinking, signal }) {
       const stream = client.messages.stream(
         {
           model,
@@ -96,7 +96,7 @@ const createProvider: ProviderFactory<Anthropic.MessageParam> = (options) => {
           system,
           thinking: { type: "adaptive", display: "summarized" },
           output_config: { effort },
-          cache_control: { type: "ephemeral" },
+          ...(cache !== false && { cache_control: { type: "ephemeral" } }),
           messages: history,
           tools: [
             {

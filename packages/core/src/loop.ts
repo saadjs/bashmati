@@ -12,13 +12,64 @@ export type Hooks = {
   steer?: () => string[];
   onNotice?: (text: string) => void;
   onCheck?: () => void;
-  onStopFeedback?: (message: string) => void;
+  onCompact?: () => void;
+  onPrompt?: (message: string) => void;
   skipStopCheck?: () => boolean;
 };
 
 type RunStop = Exclude<StopReason, "tools"> | "check-failed";
 
 const STOP_RETRIES = 3;
+const COMPACT = "/compact";
+const COMPACT_AT = 400_000;
+const SUMMARIZE =
+  "Summarize this conversation so the work can continue from the summary alone: the goal, decisions made, the current state, files changed, and what to do next. Reply with only the summary and do not call tools.";
+
+function full(session: Session<unknown>): boolean {
+  const limit = Number(process.env.BASHMATI_COMPACT_AT) || COMPACT_AT;
+  return session.usage.contextTokens > limit;
+}
+
+async function compact<Message>(
+  provider: Provider<Message>,
+  session: Session<Message>,
+  system: string,
+  hooks: Hooks,
+  signal?: AbortSignal,
+) {
+  if (session.messages.length - session.start < 2) return;
+  hooks.onCompact?.();
+  const sentAt = Date.now();
+  const turn = await provider.turn(
+    [...session.messages.slice(session.start), provider.userMessage(SUMMARIZE)],
+    {
+      system,
+      signal,
+      tool: bashTool,
+      cache: sentAt < (session.usage.cache?.expiresAt ?? 0),
+      onText() {},
+      onThinking() {},
+    },
+  );
+  signal?.throwIfAborted();
+
+  const summary = provider
+    .history([turn.message])
+    .flatMap((item) => (item.kind === "text" ? [item.text] : []))
+    .join("\n");
+  if (turn.stop !== "done" || !summary) {
+    throw new Error("compaction produced no summary");
+  }
+
+  const message = `Summary of the conversation so far:\n${summary}`;
+  recordUsage(session.usage, turn.usage, sentAt);
+  session.usage.contextTokens = turn.usage.outputTokens;
+  session.usage.cache = null;
+  session.start = session.messages.length;
+  session.messages.push(provider.userMessage(message));
+  saveSession(session);
+  hooks.onPrompt?.(message);
+}
 
 async function runCall(
   call: ToolCall,
@@ -64,6 +115,10 @@ export async function run<Message>(
 
   session.model = provider.model;
   session.effort = provider.effort;
+  if (prompt === COMPACT || full(session)) {
+    await compact(provider, session, system, hooks, signal);
+  }
+  if (prompt === COMPACT) return "done";
   session.title ||= prompt.replace(/\s+/g, " ").slice(0, 70);
   session.messages.push(provider.userMessage(prompt));
   saveSession(session);
@@ -72,7 +127,7 @@ export async function run<Message>(
   for (;;) {
     signal?.throwIfAborted();
     const sentAt = Date.now();
-    const turn = await provider.turn(session.messages, {
+    const turn = await provider.turn(session.messages.slice(session.start), {
       system,
       signal,
       tool: bashTool,
@@ -94,6 +149,8 @@ export async function run<Message>(
       const notes = hooks.steer?.() ?? [];
       session.messages.push(turn.message, provider.toolResults(results, notes));
       saveSession(session);
+      if (full(session))
+        await compact(provider, session, system, hooks, signal);
       continue;
     }
 
@@ -114,7 +171,7 @@ export async function run<Message>(
 
     retries++;
     const message = `before-stop hook failed:\n${feedback}`;
-    hooks.onStopFeedback?.(message);
+    hooks.onPrompt?.(message);
     session.messages.push(provider.userMessage(message));
     saveSession(session);
   }

@@ -133,6 +133,10 @@ export function chatScreen<Message>(
     if (prompt === "/exit") return turns.quit();
     if (prompt === "/new") return fresh();
     if (prompt === "/logout" && provider.logout) return logout();
+    if (prompt === "/compact" && turns.activity) {
+      feedback = BUSY;
+      return;
+    }
     edit("");
     if (prompt === "/help") {
       palette = true;
@@ -148,6 +152,7 @@ export function chatScreen<Message>(
     if (name === "reader") return toggleReader();
     if (name === "find") return find(frame);
     if (name === "new") return fresh();
+    if (name === "compact") return send("/compact");
     if (name === "exit") return turns.quit();
     if (name === "logout") return logout();
     if (name === "copy") {

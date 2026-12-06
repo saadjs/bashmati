@@ -78,7 +78,11 @@ export function createTurns<Message>(options: TurnOptions<Message>) {
         turn.activity = "Checking";
         options.redraw();
       },
-      onStopFeedback: streaming("Waiting", display.onPrompt),
+      onCompact() {
+        turn.activity = "Compacting";
+        options.redraw();
+      },
+      onPrompt: streaming("Waiting", display.onPrompt),
     };
   }
 

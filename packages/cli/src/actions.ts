@@ -5,6 +5,7 @@ const actions = [
   { value: "find", label: "Find in transcript          Ctrl+F" },
   { value: "copy", label: "Copy latest reply" },
   { value: "new", label: "New session                 /new" },
+  { value: "compact", label: "Compact context             /compact" },
   { value: "exit", label: "Exit                        /exit" },
 ];
 

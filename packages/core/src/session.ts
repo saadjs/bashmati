@@ -57,6 +57,7 @@ function sessionSchema<Message>() {
     cwd: z.string(),
     title: z.string(),
     messages: z.array(z.custom<Message>()),
+    start: z.number(),
     usage: usageSchema,
   });
 }
@@ -89,6 +90,7 @@ export function newSession<Message>(
     cwd,
     title: "",
     messages: [],
+    start: 0,
     usage: {
       inputTokens: 0,
       cacheReadTokens: 0,

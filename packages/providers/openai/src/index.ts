@@ -133,7 +133,7 @@ const createProvider: ProviderFactory<Item[]> = async (options) => {
       ];
     },
 
-    async turn(history, { system, tool, onText, onThinking, signal }) {
+    async turn(history, { system, tool, cache, onText, onThinking, signal }) {
       const stream = await client.responses.create(
         {
           model,
@@ -141,6 +141,10 @@ const createProvider: ProviderFactory<Item[]> = async (options) => {
           store: false,
           include: ["reasoning.encrypted_content"],
           reasoning: { effort, summary: "auto" },
+          ...(cache === false &&
+            apiKey && {
+              prompt_cache_options: { mode: "explicit" },
+            }),
           input: [{ role: "developer", content: system }, ...history.flat()],
           tools: [
             {

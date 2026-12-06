@@ -20,7 +20,8 @@ export async function runPrompt<Message>(
       ...display,
       onNotice: (text) => print("note", `\n[hook] ${text}\n`),
       onCheck: () => print("note", dim("\nRunning before-stop hooks…\n")),
-      onStopFeedback: (message) => print("note", `\n${quoted(message)}\n`),
+      onCompact: () => print("note", dim("\nCompacting…\n")),
+      onPrompt: (message) => print("note", `\n${quoted(message)}\n`),
     });
 
     print("text", "\n");

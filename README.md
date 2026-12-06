@@ -36,6 +36,7 @@ in the environment win over the file.
 ```bash
 BASHMATI_MODEL=openai/sol
 BASHMATI_EFFORT=high
+BASHMATI_COMPACT_AT=200000
 ```
 
 ### OpenAI
@@ -57,6 +58,7 @@ against your ChatGPT plan, so cost shows `$—`.
 | Ctrl+F           | Find in the full transcript                                      |
 | ? or `/help`     | Open actions (when the message is empty), e.g. copy latest reply |
 | `/new` / `/exit` | Start a new session with the current model and effort / quit     |
+| `/compact`       | Replace the context with a summary                               |
 | `/logout`        | Sign out of ChatGPT and quit                                     |
 
 ### Full transcript
@@ -114,6 +116,11 @@ ${BASHMATI_HOME:-~/.bashmati}/sessions/<cwd>/<timestamp>-<random>.jsonl
 ```
 
 Saved only at complete history; interrupted runs can be continued.
+
+## Compaction
+
+Past 400K context tokens (`$BASHMATI_COMPACT_AT`), or on `/compact`, the model summarizes the conversation and
+continues from the summary. The session file and the transcript keep everything.
 
 ## Layout
 

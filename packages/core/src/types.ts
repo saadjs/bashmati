@@ -47,6 +47,7 @@ export type TurnRequest = {
   signal?: AbortSignal;
   system: string;
   tool: ToolSpec;
+  cache?: boolean;
   onText: (delta: string) => void;
   onThinking: (delta: string) => void;
 };
