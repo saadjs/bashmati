@@ -49,17 +49,18 @@ against your ChatGPT plan, so cost shows `$—`.
 
 ## Chat
 
-| In chat          | Action                                                           |
-| ---------------- | ---------------------------------------------------------------- |
-| Enter / Ctrl+J   | Send / insert a newline                                          |
-| ↑ / ↓            | Edit multiline input, then recall prompts at its edges           |
-| Esc              | Cancel the active model request or bash command                  |
-| Ctrl+O           | Open the full transcript with thinking and tool output expanded  |
-| Ctrl+F           | Find in the full transcript                                      |
-| ? or `/help`     | Open actions (when the message is empty), e.g. copy latest reply |
-| `/new` / `/exit` | Start a new session with the current model and effort / quit     |
-| `/compact`       | Replace the context with a summary                               |
-| `/logout`        | Sign out of ChatGPT and quit                                     |
+| In chat          | Action                                                          |
+| ---------------- | --------------------------------------------------------------- |
+| Enter / Ctrl+J   | Send / insert a newline                                         |
+| ↑ / ↓            | Edit multiline input, then recall prompts at its edges          |
+| Esc              | Cancel the active model request or bash command                 |
+| Ctrl+O           | Open the full transcript with thinking and tool output expanded |
+| Ctrl+F           | Find in the full transcript                                     |
+| `/`              | List commands: Ctrl+P / Ctrl+N or ↑ / ↓ to pick, Enter to run   |
+| ?                | The same commands as a dialog (when the message is empty)       |
+| `/new` / `/exit` | Start a new session with the current model and effort / quit    |
+| `/compact`       | Replace the context with a summary                              |
+| `/logout`        | Sign out of ChatGPT and quit                                    |
 
 ### Full transcript
 

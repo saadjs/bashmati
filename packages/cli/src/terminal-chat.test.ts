@@ -386,7 +386,6 @@ test("actions copy the latest reply and start a new session from the reader", ()
   const app = fixture(2);
   app.press("?");
   app.press("down");
-  app.press("down");
   app.press("enter");
   assert.equal(app.find("Actions"), null);
   assert.ok(app.find("Latest reply copied"));
@@ -394,14 +393,30 @@ test("actions copy the latest reply and start a new session from the reader", ()
   app.type("half typed");
   app.press("ctrl+o");
   app.press("?");
-  app.press("down");
-  app.press("down");
-  app.press("down");
+  for (let i = 0; i < 4; i++) app.press("down");
   app.press("enter");
   assert.equal(app.find("Actions"), null);
   assert.equal(app.find("half typed"), null);
   assert.equal(app.find("Investigate module 1"), null);
   assert.ok(app.find("Ask about this workspace…"));
+});
+
+test("typing a slash lists commands to cycle through and run", () => {
+  const app = fixture(2);
+  app.type("/");
+  assert.ok(app.find("› /compact"));
+  assert.equal(app.find("/logout"), null);
+  app.press("ctrl+n");
+  app.press("down");
+  assert.ok(app.find("› /exit"));
+  for (const key of ["ctrl+p", "up", "ctrl+p", "up"]) app.press(key);
+  assert.ok(app.find("› /new"));
+  app.press("enter");
+  assert.equal(app.find("/compact"), null);
+  assert.equal(app.find("Investigate module 1"), null);
+  app.type("/c");
+  assert.ok(app.find("› /compact"));
+  assert.equal(app.find("/new"), null);
 });
 
 test("messages sent mid-turn steer at the next step, or start the next turn", async (t) => {
@@ -430,6 +445,10 @@ test("messages sent mid-turn steer at the next step, or start the next turn", as
   const { app } = mount(provider, session, 90, 25);
   app.type("Fix the bug");
   app.press("enter");
+  app.type("/new ");
+  app.press("enter");
+  assert.ok(app.find("Finish or cancel the current turn first"));
+  assert.ok(app.find("Fix the bug"));
   app.type("Only touch tests");
   app.press("enter");
   const queuedRow = app.find("› Only touch tests");

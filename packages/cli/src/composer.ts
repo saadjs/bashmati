@@ -37,3 +37,32 @@ export function drawQueued(
     );
   }
 }
+
+export type Command = {
+  name: string;
+  about: string;
+  run: (frame: Frame) => void;
+};
+
+export const commandLabel = ({ name, about }: Command) =>
+  `${name.padEnd(12)} ${about}`;
+
+export function drawCommands(
+  frame: Frame,
+  rect: Rect,
+  commands: Command[],
+  picked: number,
+) {
+  const first = Math.max(0, picked - rect.rows + 1);
+  commands.slice(first, first + rect.rows).forEach((command, row) => {
+    const chosen = first + row === picked;
+    const line = `${chosen ? "›" : " "} ${commandLabel(command)}`;
+    text(
+      frame,
+      rect.x,
+      rect.y + row,
+      truncate(line, rect.columns),
+      chosen ? frame.theme.primary : frame.theme.muted,
+    );
+  });
+}

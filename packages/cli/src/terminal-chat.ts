@@ -15,7 +15,13 @@ import {
   type Rect,
 } from "tui";
 import { drawActions } from "./actions.ts";
-import { composerField, composerRows, drawQueued } from "./composer.ts";
+import {
+  composerField,
+  composerRows,
+  drawCommands,
+  drawQueued,
+  type Command,
+} from "./composer.ts";
 import { replay, type ChatDisplay } from "./history.ts";
 import { signedOut } from "./output.ts";
 import { PromptHistory } from "./prompt-history.ts";
@@ -52,6 +58,7 @@ export function chatScreen<Message>(
   let search: ReturnType<typeof transcriptSearch> | undefined;
   let draft = "";
   let feedback = "";
+  let picked = 0;
   let setComposerValue: ((value: string) => void) | undefined;
   const transcript = new TranscriptView();
   let history = new PromptHistory();
@@ -90,6 +97,7 @@ export function chatScreen<Message>(
     } else {
       draft = value;
       feedback = "";
+      picked = 0;
     }
   }
 
@@ -105,11 +113,13 @@ export function chatScreen<Message>(
     );
   }
 
+  function busy() {
+    if (turns.activity) feedback = BUSY;
+    return Boolean(turns.activity);
+  }
+
   function fresh() {
-    if (turns.activity) {
-      feedback = BUSY;
-      return;
-    }
+    if (busy()) return;
     session = newSession<Message>(session.cwd, session.provider);
     transcript.reset();
     history = new PromptHistory();
@@ -118,50 +128,50 @@ export function chatScreen<Message>(
   }
 
   function logout() {
-    if (!provider.logout) return;
-    if (turns.activity) {
-      feedback = BUSY;
-      return;
-    }
-    provider.logout();
+    if (busy()) return;
+    provider.logout?.();
     close(signedOut(session.provider));
   }
 
-  function send(value: string) {
-    const prompt = value.trim();
-    if (!prompt) return;
-    if (prompt === "/exit") return turns.quit();
-    if (prompt === "/new") return fresh();
-    if (prompt === "/logout" && provider.logout) return logout();
-    if (prompt === "/compact" && turns.activity) {
-      feedback = BUSY;
-      return;
-    }
-    edit("");
-    if (prompt === "/help") {
-      palette = true;
-      return;
-    }
-    history.unpark();
-    turns.submit(prompt);
+  function copy(frame: Frame) {
+    const last = transcript.log.entries.findLast(
+      (entry) => entry.kind === "text",
+    );
+    if (last) frame.copy(last.body);
+    feedback = last ? "Latest reply copied" : "No reply to copy";
   }
 
-  function action(name: string, frame: Frame) {
-    palette = false;
-    feedback = "";
-    if (name === "reader") return toggleReader();
-    if (name === "find") return find(frame);
-    if (name === "new") return fresh();
-    if (name === "compact") return send("/compact");
-    if (name === "exit") return turns.quit();
-    if (name === "logout") return logout();
-    if (name === "copy") {
-      const last = transcript.log.entries.findLast(
-        (entry) => entry.kind === "text",
-      );
-      if (last) frame.copy(last.body);
-      feedback = last ? "Latest reply copied" : "No reply to copy";
-    }
+  const commands: Command[] = [
+    {
+      name: "/compact",
+      about: "Replace the context with a summary",
+      run: () => busy() || turns.submit("/compact"),
+    },
+    { name: "/copy", about: "Copy the latest reply", run: copy },
+    { name: "/exit", about: "Quit", run: turns.quit },
+    { name: "/find", about: "Find in the transcript (Ctrl+F)", run: find },
+    { name: "/logout", about: "Sign out and quit", run: logout },
+    { name: "/new", about: "Start a new session", run: fresh },
+    {
+      name: "/transcript",
+      about: "Read the full transcript (Ctrl+O)",
+      run: toggleReader,
+    },
+  ].filter(({ name }) => name !== "/logout" || provider.logout);
+
+  const matching = (value: string) =>
+    /^\/\S*$/.test(value.trim())
+      ? commands.filter(({ name }) => name.startsWith(value.trim()))
+      : [];
+
+  function send(value: string, frame: Frame) {
+    const command = matching(value)[picked];
+    const prompt = value.trim();
+    if (!command && !prompt) return;
+    edit("");
+    if (command) return command.run(frame);
+    history.unpark();
+    turns.submit(prompt);
   }
 
   function status() {
@@ -182,7 +192,9 @@ export function chatScreen<Message>(
         reading ? 1 : 0,
         -1,
         !reading && area.rows >= 12 ? 1 : 0,
-        reading ? 0 : Math.min(turns.queued.length, 3),
+        reading
+          ? 0
+          : matching(draft).length || Math.min(turns.queued.length, 3),
         !reading && area.rows >= 7 ? 1 : 0,
         reading ? 0 : composerRows(draft, area),
         area.rows > 3 ? 1 : 0,
@@ -210,15 +222,18 @@ export function chatScreen<Message>(
             }
             draft = value;
             feedback = "";
+            picked = 0;
           },
-          onSubmit: send,
+          onSubmit: (value) => send(value, frame),
         },
         (root) => {
           setComposerValue = root.api.setValue;
           Textarea.Field(root, field);
         },
       );
-      drawQueued(frame, pending, turns.queued);
+      const menu = matching(draft);
+      if (menu.length) drawCommands(frame, pending, menu, picked);
+      else drawQueued(frame, pending, turns.queued);
       mutedLine(frame, stats, status());
     }
     transcript.draw(frame, body, reading);
@@ -232,8 +247,12 @@ export function chatScreen<Message>(
       drawActions(
         frame,
         area,
-        Boolean(provider.logout),
-        (name) => action(name, frame),
+        commands,
+        (command) => {
+          palette = false;
+          feedback = "";
+          command.run(frame);
+        },
         () => (palette = false),
       );
     }
@@ -269,6 +288,11 @@ export function chatScreen<Message>(
     }
     const back = key.name === "up" || matchesShortcut(key, "ctrl+p");
     const forward = key.name === "down" || matchesShortcut(key, "ctrl+n");
+    const menu = matching(draft).length;
+    if (menu && (back || forward)) {
+      picked = (picked + (back ? menu - 1 : 1)) % menu;
+      return true;
+    }
     const queued = back && !draft ? turns.unqueue() : undefined;
     if (queued !== undefined) {
       edit(queued);
