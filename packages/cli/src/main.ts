@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-import { newSession } from "@bashmati/core";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { homeDirectory, newSession } from "@bashmati/core";
 import { parseArguments, USAGE } from "./args.ts";
 import { chat, runPrompt } from "./chat.ts";
 import { describe, fail, signedOut } from "./output.ts";
@@ -11,6 +13,9 @@ async function main() {
   const cwd = process.cwd();
 
   if (flags.help) return console.log(USAGE);
+
+  const config = join(homeDirectory(), "config");
+  if (existsSync(config)) process.loadEnvFile(config);
 
   const authName = flags.login || flags.logout;
   if (authName) {

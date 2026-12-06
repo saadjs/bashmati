@@ -28,6 +28,16 @@ node packages/cli/src/main.ts -m openai/sol           # OpenAI
 | `--login <provider>`     | sign in (`openai`: Sign in with ChatGPT)                                                        |
 | `--logout <provider>`    | sign out                                                                                        |
 
+### Config
+
+Defaults go in `${BASHMATI_HOME:-~/.bashmati}/config`, as environment variables. Variables already set
+in the environment win over the file.
+
+```bash
+BASHMATI_MODEL=openai/sol
+BASHMATI_EFFORT=high
+```
+
 ### OpenAI
 
 `-m openai/<model>`: `astra`, `sol` (default), `terra`, `luna`, or a model id. Astra defaults to `medium` effort; all other OpenAI models default to `high`. Terra and Luna also accept `none`.

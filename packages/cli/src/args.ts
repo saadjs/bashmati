@@ -9,6 +9,7 @@ export const USAGE = `usage: bashmati [options] [prompt]
                         or openai/astra|sol|terra|luna ($BASHMATI_MODEL, opus)
   -e, --effort <level>  low|medium|high|xhigh|max, or none (OpenAI terra and luna)
                         $BASHMATI_EFFORT; default: medium, or high for OpenAI except astra
+                        defaults can also live in ~/.bashmati/config
       --login <name>    sign in to a provider (openai: Sign in with ChatGPT)
       --logout <name>   sign out of a provider
   -h, --help`;
