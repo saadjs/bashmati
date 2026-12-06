@@ -10,17 +10,13 @@ import {
 import { Transcript, upperBound } from "./transcript.ts";
 import { typed } from "./ui.ts";
 
-type Scroller = {
-  scroll: (key: Key) => boolean;
-  scrollTo: (row: number) => boolean;
-};
+type Scroller = Parameters<Parameters<typeof ScrollArea.Root>[2]>[0]["api"];
 
 export class TranscriptView {
   log = new Transcript();
   private source = false;
   private place: ReturnType<Transcript["anchor"]> | undefined;
-  private laidOut = "";
-  private offset = 0;
+  private readerColumns: number | undefined;
   private viewRows = 1;
   private lastQuery = "";
   private scroller: Scroller | undefined;
@@ -28,12 +24,12 @@ export class TranscriptView {
   reset() {
     this.log = new Transcript();
     this.place = undefined;
+    this.readerColumns = undefined;
   }
 
   draw(frame: Frame, rect: Rect, reading: boolean) {
     const log = this.log;
-    const layout = reading ? `${rect.columns} ${this.source}` : "";
-    log.layout(frame, rect.columns - 1, reading, reading && this.source);
+    log.layout(frame, rect.columns - 1, reading ? this.readerLayout : "chat");
     const total = log.rows.length + (reading ? Math.max(0, rect.rows - 1) : 0);
     ScrollArea.Root(
       frame,
@@ -46,15 +42,13 @@ export class TranscriptView {
       (root) => {
         this.scroller = root.api;
         ScrollArea.Viewport(root, rect, (part) => {
-          if (layout !== this.laidOut) {
-            this.laidOut = layout;
-            if (reading) {
-              const end = Math.max(0, log.rows.length - rect.rows);
-              root.api.scrollTo(this.place ? log.position(this.place) : end);
-            }
+          if (reading && rect.columns !== this.readerColumns) {
+            const end = Math.max(0, log.rows.length - rect.rows);
+            root.api.scrollTo(this.place ? log.position(this.place) : end);
           }
-          this.offset = root.api.offset();
-          if (reading) this.place = log.anchor(this.offset);
+          const offset = root.api.offset();
+          if (reading) this.place = log.anchor(offset);
+          this.readerColumns = reading ? rect.columns : undefined;
           this.viewRows = part.rect.rows;
           const top = reading
             ? 0
@@ -64,15 +58,15 @@ export class TranscriptView {
             y: part.rect.y + top,
             rows: part.rect.rows - top,
           };
-          drawLines(frame, lines, log.rows, this.offset);
+          drawLines(frame, lines, log.rows, offset);
         });
       },
     );
   }
 
   searchRows(frame: Frame, columns: number): Line[] {
-    this.laidOut = "";
-    this.log.layout(frame, columns, true, this.source);
+    this.readerColumns = undefined;
+    this.log.layout(frame, columns, this.readerLayout);
     return this.log.rows;
   }
 
@@ -82,7 +76,7 @@ export class TranscriptView {
   }
 
   scrollToEnd() {
-    this.scroller?.scrollTo(Number.MAX_SAFE_INTEGER);
+    this.scroller?.scrollToEnd();
   }
 
   page(key: Key) {
@@ -100,6 +94,7 @@ export class TranscriptView {
     if (this.vimScroll(key)) return "";
     if (typed(key, "v")) {
       this.source = !this.source;
+      this.readerColumns = undefined;
       return "";
     }
     if (typed(key, "y")) {
@@ -111,6 +106,14 @@ export class TranscriptView {
     if (typed(key, "n", "N")) return this.repeatSearch(key.text === "n");
     if (typed(key, "{", "}", "[", "]")) return this.jump(key.text);
     return undefined;
+  }
+
+  private get offset() {
+    return this.scroller?.offset() ?? 0;
+  }
+
+  private get readerLayout() {
+    return this.source ? "source" : "reader";
   }
 
   private scrollTo(row: number) {

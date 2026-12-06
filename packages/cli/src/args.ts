@@ -6,8 +6,11 @@ export const USAGE = `usage: bashmati [options] [prompt]
   -r, --resume [id]     continue a session by unique id part, or pick one
   -l, --list            list this directory's sessions
   -m, --model <spec>    provider/model, model id, or opus|fable|sonnet|haiku
-                        ($BASHMATI_MODEL, opus)
-  -e, --effort <level>  low|medium|high|xhigh|max ($BASHMATI_EFFORT, medium)
+                        or openai/astra|sol|terra|luna ($BASHMATI_MODEL, opus)
+  -e, --effort <level>  low|medium|high|xhigh|max, or none (OpenAI terra and luna)
+                        $BASHMATI_EFFORT; default: medium, or high for OpenAI except astra
+      --login <name>    sign in to a provider (openai: Sign in with ChatGPT)
+      --logout <name>   sign out of a provider
   -h, --help`;
 
 function allowBareResume(args: string[]): string[] {
@@ -30,6 +33,8 @@ export function parseArguments(argv: string[]) {
       list: { type: "boolean", short: "l" },
       model: { type: "string", short: "m" },
       effort: { type: "string", short: "e" },
+      login: { type: "string" },
+      logout: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });

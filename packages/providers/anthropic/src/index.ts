@@ -1,15 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { HistoryItem, ProviderFactory, StopReason } from "@bashmati/core";
-import { ratesFor, tokenUsage } from "./usage.ts";
+import { modelSettings, tokenUsage } from "./usage.ts";
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
-
-const ALIASES = new Map([
-  ["opus", "claude-opus-5-5"],
-  ["fable", "claude-fable-5-2"],
-  ["sonnet", "claude-sonnet-5-5"],
-  ["haiku", "claude-haiku-5-5"],
-]);
 
 function stopReason(message: Anthropic.Message, callCount: number): StopReason {
   if (message.stop_reason === "refusal") {
@@ -24,18 +17,14 @@ function stopReason(message: Anthropic.Message, callCount: number): StopReason {
 }
 
 function historyItems(message: Anthropic.MessageParam): HistoryItem[] {
-  const { role, content } = message;
-
-  if (typeof content === "string") {
-    return [{ kind: role === "user" ? "prompt" : "text", text: content }];
-  }
+  const { content } = message;
+  const kind = message.role === "user" ? "prompt" : "text";
+  if (typeof content === "string") return [{ kind, text: content }];
 
   return content.flatMap((block): HistoryItem[] => {
     switch (block.type) {
       case "text":
-        return [
-          { kind: role === "user" ? "prompt" : "text", text: block.text },
-        ];
+        return [{ kind, text: block.text }];
       case "thinking":
         return [{ kind: "thinking", text: block.thinking }];
       case "tool_use":
@@ -58,8 +47,7 @@ function historyItems(message: Anthropic.MessageParam): HistoryItem[] {
 }
 
 const createProvider: ProviderFactory<Anthropic.MessageParam> = (options) => {
-  const requested = options.model ?? "opus";
-  const model = ALIASES.get(requested) ?? requested;
+  const { model, contextWindow } = modelSettings(options.model ?? "opus");
   const effort = EFFORTS.find(
     (known) => known === (options.effort ?? "medium"),
   );
@@ -75,7 +63,7 @@ const createProvider: ProviderFactory<Anthropic.MessageParam> = (options) => {
   return {
     model,
     effort,
-    contextWindow: ratesFor(model)?.window,
+    contextWindow,
 
     history(messages) {
       return messages.flatMap(historyItems);

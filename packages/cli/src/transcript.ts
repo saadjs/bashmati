@@ -9,6 +9,7 @@ type Kind =
   | "notice"
   | "errorOutput";
 type Entry = { kind: Kind; body: string };
+type Layout = "chat" | "reader" | "source";
 const labels = {
   prompt: "You",
   text: "Bashmati",
@@ -60,12 +61,11 @@ export class Transcript {
   outputRows: number[] = [];
   private dirty = 0;
   private width = 0;
-  private expanded = false;
-  private source = false;
+  private view: Layout = "chat";
 
-  add(kind: Kind, body: string, delta = false) {
+  add(kind: Kind, body: string) {
     const last = this.entries.at(-1);
-    if (delta && last?.kind === kind) {
+    if ((kind === "text" || kind === "thinking") && last?.kind === kind) {
       last.body += body;
       this.dirty = Math.min(this.dirty, this.entries.length - 1);
     } else {
@@ -73,32 +73,21 @@ export class Transcript {
     }
   }
 
-  layout(frame: Frame, width: number, expanded: boolean, source: boolean) {
+  layout(frame: Frame, width: number, view: Layout) {
     width = Math.max(1, width);
-    if (
-      width !== this.width ||
-      expanded !== this.expanded ||
-      source !== this.source
-    ) {
+    if (width !== this.width || view !== this.view) {
       this.width = width;
-      this.expanded = expanded;
-      this.source = source;
+      this.view = view;
       this.dirty = 0;
-      this.promptRows = [];
-      this.outputRows = [];
+      this.rows.length = 0;
+      this.promptRows.length = 0;
+      this.outputRows.length = 0;
     }
     if (this.dirty === this.entries.length) return;
     this.rows.length = this.offsets[this.dirty] ?? this.rows.length;
-    while (
-      this.promptRows.length &&
-      this.promptRows.at(-1)! >= this.rows.length
-    )
-      this.promptRows.pop();
-    while (
-      this.outputRows.length &&
-      this.outputRows.at(-1)! >= this.rows.length
-    )
-      this.outputRows.pop();
+    const expanded = view !== "chat";
+    const chat = !expanded && width > 4;
+    const indent = chat ? 2 : 0;
     const theme = frame.theme;
     const styles = {
       prompt: frame.styles.style(theme.primary),
@@ -120,8 +109,6 @@ export class Transcript {
       if (kind === "prompt") this.promptRows.push(this.rows.length);
       if (output) this.outputRows.push(this.rows.length);
       const style = styles[kind];
-      const chat = !expanded && width > 4;
-      const indent = chat ? 2 : 0;
       const markerStyle =
         kind === "prompt" ? frame.styles.style(theme.muted) : style;
       const bodyStyle = kind === "prompt" || kind === "text" ? 0 : style;
@@ -148,7 +135,7 @@ export class Transcript {
             : labels[kind];
         this.rows.push([{ text: title, style }]);
       }
-      if (kind === "text" && !source) {
+      if (kind === "text" && view !== "source") {
         const lines = createMarkdown(frame.styles, theme).lines(
           body,
           width - indent,

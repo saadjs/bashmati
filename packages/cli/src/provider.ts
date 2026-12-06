@@ -8,28 +8,25 @@ type ProviderChoice = {
   effort?: string;
 };
 
-function parseModelSpec(spec: string) {
-  const slash = spec.indexOf("/");
-
-  if (slash === -1) {
-    return { provider: "", model: spec };
-  }
-
-  return { provider: spec.slice(0, slash), model: spec.slice(slash + 1) };
-}
+type ProviderModule<Message> = {
+  default: ProviderFactory<Message>;
+  auth?: { login: () => Promise<void>; logout: () => void };
+};
 
 async function importProvider<Message>(
   name: string,
-): Promise<ProviderFactory<Message>> {
+): Promise<ProviderModule<Message>> {
   try {
-    const module: { default: ProviderFactory<Message> } = await import(
-      `@bashmati/provider-${name}`
-    );
-
-    return module.default;
+    return await import(`@bashmati/provider-${name}`);
   } catch (cause) {
     fail(`could not load provider "${name}": ${describe(cause)}`);
   }
+}
+
+export async function providerAuth(name: string) {
+  const { auth } = await importProvider(name);
+
+  return auth ?? fail(`provider "${name}" has no login`);
 }
 
 export async function loadProvider<Message>(
@@ -37,8 +34,10 @@ export async function loadProvider<Message>(
   saved: Session<Message> | undefined,
 ): Promise<{ name: string; provider: Provider<Message> }> {
   const environment = saved ? {} : process.env;
-  const spec = parseModelSpec(choice.model ?? environment.BASHMATI_MODEL ?? "");
-  const name = spec.provider || saved?.provider || DEFAULT_PROVIDER;
+  const spec = choice.model ?? environment.BASHMATI_MODEL ?? "";
+  const slash = spec.indexOf("/");
+  const requested = slash < 0 ? undefined : spec.slice(0, slash);
+  const name = requested || saved?.provider || DEFAULT_PROVIDER;
 
   if (saved && saved.provider !== name) {
     fail(
@@ -46,10 +45,10 @@ export async function loadProvider<Message>(
     );
   }
 
-  const createProvider = await importProvider<Message>(name);
+  const { default: createProvider } = await importProvider<Message>(name);
 
-  const provider = createProvider({
-    model: spec.model || saved?.model,
+  const provider = await createProvider({
+    model: spec.slice(slash + 1) || saved?.model,
     effort: choice.effort ?? saved?.effort ?? environment.BASHMATI_EFFORT,
   });
 

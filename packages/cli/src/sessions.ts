@@ -50,34 +50,20 @@ function matchSession(ids: string[], part: string): string {
   return match;
 }
 
-async function chooseSessionId(
-  cwd: string,
-  choice: SessionChoice,
-): Promise<string | undefined> {
-  const ids = listSessions(cwd);
-
-  if (choice.resume === "") {
-    return pickSession(cwd, ids);
-  }
-
-  if (choice.resume !== undefined) {
-    return matchSession(ids, choice.resume);
-  }
-
-  if (choice.continue) {
-    return ids.at(-1) ?? fail("no session to continue in this directory");
-  }
-
-  return undefined;
-}
-
 export async function chooseSession<Message>(
   cwd: string,
-  choice: SessionChoice,
+  { resume, continue: latest }: SessionChoice,
 ): Promise<Session<Message> | undefined> {
-  const id = await chooseSessionId(cwd, choice);
+  if (resume === undefined && !latest) return;
 
-  return id === undefined ? undefined : loadSession<Message>(cwd, id);
+  const ids = listSessions(cwd);
+  if (resume === "") return loadSession(cwd, await pickSession(cwd, ids));
+
+  const id = resume === undefined ? ids.at(-1) : matchSession(ids, resume);
+  return loadSession(
+    cwd,
+    id ?? fail("no session to continue in this directory"),
+  );
 }
 
 export function printSessions(cwd: string) {

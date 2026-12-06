@@ -1,6 +1,6 @@
 import { center, Dialog, Listbox, type Frame, type Rect } from "tui";
 
-const ACTIONS = [
+const actions = [
   { value: "reader", label: "Full transcript             Ctrl+O" },
   { value: "find", label: "Find in transcript          Ctrl+F" },
   { value: "copy", label: "Copy latest reply" },
@@ -11,13 +11,20 @@ const ACTIONS = [
 export function drawActions(
   frame: Frame,
   area: Rect,
+  canLogout: boolean,
   pick: (action: string) => void,
   close: () => void,
 ) {
+  const items = canLogout
+    ? [
+        ...actions,
+        { value: "logout", label: "Sign out                    /logout" },
+      ]
+    : actions;
   const rect = center(
     area,
     Math.min(48, area.columns),
-    Math.min(ACTIONS.length + 2, area.rows),
+    Math.min(items.length + 2, area.rows),
   );
   Dialog.Root(
     frame,
@@ -36,7 +43,7 @@ export function drawActions(
           {
             id: "action",
             label: "Action",
-            items: ACTIONS,
+            items,
             onValueChange: pick,
           },
           (list) => Listbox.Content(list, panel.rect),

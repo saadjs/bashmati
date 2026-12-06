@@ -83,49 +83,39 @@ export async function run<Message>(
     signal?.throwIfAborted();
     recordUsage(session.usage, turn.usage, sentAt);
 
-    if (turn.stop === "done") {
-      session.messages.push(turn.message);
-    }
-
+    if (turn.stop === "done") session.messages.push(turn.message);
     saveSession(session);
 
-    if (turn.stop === "done" && !hooks.skipStopCheck?.()) {
-      const feedback = await runHooks("before-stop", [], {
-        cwd: session.cwd,
-        signal,
-        onStart: hooks.onCheck,
-        onProblem: hooks.onNotice,
-      });
-
-      if (feedback && retries === STOP_RETRIES) {
-        hooks.onNotice?.(
-          `before-stop hooks still failing after ${STOP_RETRIES} retries:\n${feedback}`,
-        );
-        return "check-failed";
+    if (turn.stop === "tools") {
+      const results: ToolResult[] = [];
+      for (const call of turn.calls) {
+        results.push(await runCall(call, session.cwd, hooks, signal));
       }
-
-      if (feedback) {
-        retries += 1;
-        const message = `before-stop hook failed:\n${feedback}`;
-        hooks.onStopFeedback?.(message);
-        session.messages.push(provider.userMessage(message));
-        saveSession(session);
-        continue;
-      }
+      const notes = hooks.steer?.() ?? [];
+      session.messages.push(turn.message, provider.toolResults(results, notes));
+      saveSession(session);
+      continue;
     }
 
-    if (turn.stop !== "tools") {
-      return turn.stop;
+    if (turn.stop !== "done" || hooks.skipStopCheck?.()) return turn.stop;
+    const feedback = await runHooks("before-stop", [], {
+      cwd: session.cwd,
+      signal,
+      onStart: hooks.onCheck,
+      onProblem: hooks.onNotice,
+    });
+    if (feedback === undefined) return "done";
+    if (retries === STOP_RETRIES) {
+      hooks.onNotice?.(
+        `before-stop hooks still failing after ${STOP_RETRIES} retries:\n${feedback}`,
+      );
+      return "check-failed";
     }
 
-    const results: ToolResult[] = [];
-
-    for (const call of turn.calls) {
-      results.push(await runCall(call, session.cwd, hooks, signal));
-    }
-
-    const notes = hooks.steer?.() ?? [];
-    session.messages.push(turn.message, provider.toolResults(results, notes));
+    retries++;
+    const message = `before-stop hook failed:\n${feedback}`;
+    hooks.onStopFeedback?.(message);
+    session.messages.push(provider.userMessage(message));
     saveSession(session);
   }
 }

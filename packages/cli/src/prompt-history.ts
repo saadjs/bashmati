@@ -1,17 +1,11 @@
 export class PromptHistory {
-  private prompts: string[] = [];
+  private readonly prompts: string[] = [];
   private at = 0;
   private parked = "";
 
   add(prompt: string) {
     this.prompts.push(prompt);
     this.at = this.prompts.length;
-  }
-
-  clear() {
-    this.prompts = [];
-    this.at = 0;
-    this.parked = "";
   }
 
   unpark() {

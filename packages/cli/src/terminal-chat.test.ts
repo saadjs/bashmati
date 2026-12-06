@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import {
   newSession,
   type HistoryItem,
   type Provider,
+  type Session,
 } from "@bashmati/core";
 import { chatScreen } from "./terminal-chat.ts";
 
@@ -20,6 +21,33 @@ async function waitFor(predicate: () => boolean) {
     await delay(10);
   }
 }
+
+function mount<Message>(
+  provider: Provider<Message>,
+  session: Session<Message>,
+  columns: number,
+  rows: number,
+  close: (message?: string) => void = () => {},
+) {
+  const screen = chatScreen(provider, session, () => app.frame.redraw(), close);
+  const app = createTestApp({ ...screen.options, columns, rows });
+  return { app, cancel: screen.cancel };
+}
+
+function activeSession(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "bashmati-chat-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.mock.property(process, "env", { ...process.env, BASHMATI_HOME: dir });
+  return newSession<string>(dir, "offline");
+}
+
+const usage = {
+  inputTokens: 1,
+  outputTokens: 1,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  costUsd: 0,
+};
 
 function fixture(turns: number | HistoryItem[], columns = 112, rows = 18) {
   const session = newSession<HistoryItem>(process.cwd(), "offline");
@@ -61,14 +89,7 @@ function fixture(turns: number | HistoryItem[], columns = 112, rows = 18) {
       throw Error("unexpected turn");
     },
   };
-  const screen = chatScreen(
-    provider,
-    session,
-    () => app.frame.redraw(),
-    () => {},
-  );
-  const app = createTestApp({ ...screen.options, columns, rows });
-  return app;
+  return mount(provider, session, columns, rows).app;
 }
 
 test("transcript jumps land on prompt and tool output headings, even at the ends", () => {
@@ -109,6 +130,27 @@ test("find jumps to folded output and works in a narrow terminal", () => {
   assert.ok(app.find("Investigate module 7"));
   app.press("f1");
   assert.ok(app.find("Actions"));
+});
+
+test("cancelling find restores the composer or the reader's place", () => {
+  const app = fixture(8);
+  app.type("Unsent draft");
+  app.press("ctrl+f");
+  app.type("row 4");
+  app.press("escape");
+  assert.ok(app.find("Unsent draft"));
+  assert.equal(app.find("Transcript  ·"), null);
+
+  app.press("ctrl+o");
+  app.press("home");
+  app.press("}");
+  app.press("}");
+  app.press("/");
+  app.type("row 4");
+  app.press("escape");
+  assert.match(app.screen()[2], /Investigate module 2/);
+  app.press("escape");
+  assert.ok(app.find("Unsent draft"));
 });
 
 test("n / N repeat the last search in the reader, wrapping at the ends", () => {
@@ -189,76 +231,55 @@ test("chat keeps its newest text just above the composer as the terminal grows",
 test(
   "cancelling bash stops its process and leaves the next draft editable",
   { timeout: 5000 },
-  async () => {
-    const dir = mkdtempSync(join(tmpdir(), "bashmati-chat-"));
-    const previous = process.env.BASHMATI_HOME;
-    process.env.BASHMATI_HOME = dir;
-    try {
-      const session = newSession<string>(dir, "offline");
-      const provider: Provider<string> = {
-        model: "test",
-        effort: "low",
-        history: () => [],
-        userMessage: (text) => text,
-        toolResults: () => "result",
-        turn: async () => ({
-          message: "running tool",
-          stop: "tools",
-          calls: [
-            {
-              id: "one",
-              input: {
-                command: "echo $$ > child.pid; exec sleep 30",
-                timeout_s: 45,
-              },
+  async (t) => {
+    const session = activeSession(t);
+    const provider: Provider<string> = {
+      model: "test",
+      effort: "low",
+      history: () => [],
+      userMessage: (text) => text,
+      toolResults: () => "result",
+      turn: async () => ({
+        message: "running tool",
+        stop: "tools",
+        calls: [
+          {
+            id: "one",
+            input: {
+              command: "echo $$ > child.pid; exec sleep 30",
+              timeout_s: 45,
             },
-          ],
-          usage: {
-            inputTokens: 1,
-            outputTokens: 1,
-            cacheReadTokens: 0,
-            cacheWriteTokens: 0,
-            costUsd: 0,
           },
-        }),
-      };
-      const screen = chatScreen(
-        provider,
-        session,
-        () => app.frame.redraw(),
-        () => {},
-      );
-      const app = createTestApp({ ...screen.options, columns: 90, rows: 25 });
-      app.type("Run the tool");
-      app.press("enter");
-      const prompt = app.find("Run the tool");
-      const composer = app.find("Waiting");
-      assert.ok(prompt && composer);
-      assert.equal(prompt.y, composer.y - 3);
-      const pidFile = join(dir, "child.pid");
-      try {
-        await waitFor(() => existsSync(pidFile));
-        const pid = Number(readFileSync(pidFile, "utf8").trim());
-        app.type("Next draft");
-        app.press("escape");
-        await waitFor(() => Boolean(app.find("Turn cancelled.")));
-        assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
-        assert.ok(app.find("Next draft"));
-        assert.deepEqual(loadSession(dir, session.id).messages, [
-          "Run the tool",
-        ]);
-      } finally {
-        screen.cancel();
-      }
+        ],
+        usage,
+      }),
+    };
+    const { app, cancel } = mount(provider, session, 90, 25);
+    app.type("Run the tool");
+    app.press("enter");
+    const prompt = app.find("Run the tool");
+    const composer = app.find("Waiting");
+    assert.ok(prompt && composer);
+    assert.equal(prompt.y, composer.y - 3);
+    const pidFile = join(session.cwd, "child.pid");
+    try {
+      await waitFor(() => existsSync(pidFile));
+      const pid = Number(readFileSync(pidFile, "utf8").trim());
+      app.type("Next draft");
+      app.press("escape");
+      await waitFor(() => Boolean(app.find("Turn cancelled.")));
+      assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+      assert.ok(app.find("Next draft"));
+      assert.deepEqual(loadSession(session.cwd, session.id).messages, [
+        "Run the tool",
+      ]);
     } finally {
-      if (previous === undefined) delete process.env.BASHMATI_HOME;
-      else process.env.BASHMATI_HOME = previous;
-      rmSync(dir, { recursive: true, force: true });
+      cancel();
     }
   },
 );
 
-test("folded bash output shows at most 5 rows even when lines wrap", () => {
+test("long wrapped bash output folds to a five-row preview", () => {
   const app = fixture(
     [
       { kind: "prompt", text: "Dump it" },
@@ -383,177 +404,154 @@ test("actions copy the latest reply and start a new session from the reader", ()
   assert.ok(app.find("Ask about this workspace…"));
 });
 
-test("messages sent mid-turn steer at the next step, or start the next turn", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bashmati-steer-"));
-  const previous = process.env.BASHMATI_HOME;
-  process.env.BASHMATI_HOME = dir;
-  try {
-    const session = newSession<string>(dir, "offline");
-    const gates = [0, 1, 2].map(() => Promise.withResolvers<void>());
-    const seen: string[][] = [];
-    const usage = {
-      inputTokens: 1,
-      outputTokens: 1,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      costUsd: 0,
-    };
-    const provider: Provider<string> = {
-      model: "test",
-      effort: "low",
-      history: () => [],
-      userMessage: (text) => text,
-      toolResults: (_results, notes) => `results ${notes.join("|")}`,
-      turn: async (history) => {
-        seen.push([...history]);
-        await gates[seen.length - 1].promise;
-        return seen.length === 1
-          ? {
-              message: "tool",
-              stop: "tools",
-              calls: [{ id: "1", input: { command: "true", timeout_s: 5 } }],
-              usage,
-            }
-          : { message: `reply ${seen.length}`, stop: "done", calls: [], usage };
-      },
-    };
-    const screen = chatScreen(
-      provider,
-      session,
-      () => app.frame.redraw(),
-      () => {},
-    );
-    const app = createTestApp({ ...screen.options, columns: 90, rows: 25 });
-    app.type("Fix the bug");
-    app.press("enter");
-    app.type("Only touch tests");
-    app.press("enter");
-    const queuedRow = app.find("› Only touch tests");
-    const status = app.find("test low");
-    assert.ok(queuedRow && status && queuedRow.y === status.y - 1);
-    app.type("Typo");
-    app.press("enter");
-    app.press("up");
-    assert.ok(app.find("│Typo"));
-    assert.equal(app.screen().filter((row) => row.includes("Typo")).length, 1);
-    app.press("ctrl+a");
-    app.press("ctrl+k");
-    app.type("Keep it short");
-    app.press("enter");
-    gates[0].resolve();
-    await waitFor(() => seen.length === 2);
-    assert.deepEqual(seen[1], [
-      "Fix the bug",
-      "tool",
-      "results Only touch tests\n\nKeep it short",
-    ]);
-    app.type("Then commit");
-    app.press("enter");
-    gates[1].resolve();
-    await waitFor(() => seen.length === 3);
-    assert.equal(seen[2].at(-1), "Then commit");
-    gates[2].resolve();
-    await waitFor(() => Boolean(app.find("Ask about this workspace")));
-  } finally {
-    if (previous === undefined) delete process.env.BASHMATI_HOME;
-    else process.env.BASHMATI_HOME = previous;
-    rmSync(dir, { recursive: true, force: true });
-  }
+test("messages sent mid-turn steer at the next step, or start the next turn", async (t) => {
+  const session = activeSession(t);
+  const gates = [0, 1, 2].map(() => Promise.withResolvers<void>());
+  const seen: string[][] = [];
+  const provider: Provider<string> = {
+    model: "test",
+    effort: "low",
+    history: () => [],
+    userMessage: (text) => text,
+    toolResults: (_results, notes) => `results ${notes.join("|")}`,
+    turn: async (history) => {
+      seen.push([...history]);
+      await gates[seen.length - 1].promise;
+      return seen.length === 1
+        ? {
+            message: "tool",
+            stop: "tools",
+            calls: [{ id: "1", input: { command: "true", timeout_s: 5 } }],
+            usage,
+          }
+        : { message: `reply ${seen.length}`, stop: "done", calls: [], usage };
+    },
+  };
+  const { app } = mount(provider, session, 90, 25);
+  app.type("Fix the bug");
+  app.press("enter");
+  app.type("Only touch tests");
+  app.press("enter");
+  const queuedRow = app.find("› Only touch tests");
+  const status = app.find("test low");
+  assert.ok(queuedRow && status && queuedRow.y === status.y - 1);
+  app.type("Typo");
+  app.press("enter");
+  app.press("up");
+  assert.ok(app.find("│Typo"));
+  assert.equal(app.screen().filter((row) => row.includes("Typo")).length, 1);
+  app.press("ctrl+a");
+  app.press("ctrl+k");
+  app.type("Keep it short");
+  app.press("enter");
+  gates[0].resolve();
+  await waitFor(() => seen.length === 2);
+  assert.deepEqual(seen[1], [
+    "Fix the bug",
+    "tool",
+    "results Only touch tests\n\nKeep it short",
+  ]);
+  app.type("Then commit");
+  app.press("enter");
+  gates[1].resolve();
+  await waitFor(() => seen.length === 3);
+  assert.equal(seen[2].at(-1), "Then commit");
+  gates[2].resolve();
+  await waitFor(() => Boolean(app.find("Ask about this workspace")));
 });
 
-test("cancelling a turn returns queued messages to the composer", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bashmati-steer-"));
-  const previous = process.env.BASHMATI_HOME;
-  process.env.BASHMATI_HOME = dir;
-  try {
-    const session = newSession<string>(dir, "offline");
-    const provider: Provider<string> = {
-      model: "test",
-      effort: "low",
-      history: () => [],
-      userMessage: (text) => text,
-      toolResults: () => "results",
-      turn: (_history, { signal }) =>
-        new Promise((_resolve, reject) =>
-          signal?.addEventListener("abort", () => reject(signal.reason)),
-        ),
-    };
-    const screen = chatScreen(
-      provider,
-      session,
-      () => app.frame.redraw(),
-      () => {},
-    );
-    const app = createTestApp({ ...screen.options, columns: 90, rows: 25 });
-    app.type("Fix the bug");
-    app.press("enter");
-    app.type("Wrong file");
-    app.press("enter");
-    app.press("escape");
-    await waitFor(() => Boolean(app.find("Turn cancelled.")));
-    assert.ok(app.find("│Wrong file"));
-    assert.equal(
-      app.screen().filter((row) => row.includes("Wrong file")).length,
-      1,
-    );
-  } finally {
-    if (previous === undefined) delete process.env.BASHMATI_HOME;
-    else process.env.BASHMATI_HOME = previous;
-    rmSync(dir, { recursive: true, force: true });
-  }
+test("cancelling a turn returns queued messages to the composer", async (t) => {
+  const session = activeSession(t);
+  const provider: Provider<string> = {
+    model: "test",
+    effort: "low",
+    history: () => [],
+    userMessage: (text) => text,
+    toolResults: () => "results",
+    turn: (_history, { signal }) =>
+      new Promise((_resolve, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason)),
+      ),
+  };
+  const { app } = mount(provider, session, 90, 25);
+  app.type("Fix the bug");
+  app.press("enter");
+  app.type("Wrong file");
+  app.press("enter");
+  app.type("Unsent draft");
+  app.press("escape");
+  app.press("ctrl+o");
+  await waitFor(() => Boolean(app.find("Turn cancelled.")));
+  app.press("escape");
+  assert.ok(app.find("│Wrong file"));
+  assert.ok(app.find("│Unsent draft"));
+  assert.equal(
+    app.screen().filter((row) => row.includes("Wrong file")).length,
+    1,
+  );
 });
 
-test("queued messages start the next turn without clearing the draft", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bashmati-queue-"));
-  const previous = process.env.BASHMATI_HOME;
-  process.env.BASHMATI_HOME = dir;
-  try {
-    const session = newSession<string>(dir, "offline");
-    const gate = Promise.withResolvers<void>();
-    const seen: string[] = [];
-    const provider: Provider<string> = {
-      model: "test",
-      effort: "low",
-      history: () => [],
-      userMessage: (text) => text,
-      toolResults: () => "results",
-      turn: async (history) => {
-        seen.push(history.at(-1) ?? "");
-        if (seen.length === 1) await gate.promise;
-        return {
-          message: "reply",
-          stop: "done",
-          calls: [],
-          usage: {
-            inputTokens: 1,
-            outputTokens: 1,
-            cacheReadTokens: 0,
-            cacheWriteTokens: 0,
-            costUsd: 0,
-          },
-        };
-      },
-    };
-    const screen = chatScreen(
-      provider,
-      session,
-      () => app.frame.redraw(),
-      () => {},
-    );
-    const app = createTestApp({ ...screen.options, columns: 90, rows: 25 });
-    app.type("First");
-    app.press("enter");
-    app.type("Second");
-    app.press("enter");
-    app.type("still typing");
-    gate.resolve();
-    await waitFor(() => seen.length === 2);
-    assert.deepEqual(seen, ["First", "Second"]);
-    await waitFor(() => Boolean(app.find("Message")));
-    assert.ok(app.find("│still typing"));
-  } finally {
-    if (previous === undefined) delete process.env.BASHMATI_HOME;
-    else process.env.BASHMATI_HOME = previous;
-    rmSync(dir, { recursive: true, force: true });
-  }
+test("queued messages start the next turn without clearing the draft", async (t) => {
+  const session = activeSession(t);
+  const gate = Promise.withResolvers<void>();
+  const seen: string[] = [];
+  const provider: Provider<string> = {
+    model: "test",
+    effort: "low",
+    history: () => [],
+    userMessage: (text) => text,
+    toolResults: () => "results",
+    turn: async (history) => {
+      seen.push(history.at(-1) ?? "");
+      if (seen.length === 1) await gate.promise;
+      return {
+        message: "reply",
+        stop: "done",
+        calls: [],
+        usage,
+      };
+    },
+  };
+  const { app } = mount(provider, session, 90, 25);
+  app.type("First");
+  app.press("enter");
+  app.type("Second");
+  app.press("enter");
+  app.type("still typing");
+  gate.resolve();
+  await waitFor(() => seen.length === 2);
+  assert.deepEqual(seen, ["First", "Second"]);
+  await waitFor(() => Boolean(app.find("Message")));
+  assert.ok(app.find("│still typing"));
+});
+
+test("sign out is offered only when the provider signed in, and /logout quits", () => {
+  let signedOut = 0;
+  const closed: (string | undefined)[] = [];
+  const session = newSession<HistoryItem>(process.cwd(), "offline");
+  const provider: Provider<HistoryItem> = {
+    model: "test",
+    effort: "low",
+    history: (messages) => messages,
+    userMessage: (text) => ({ kind: "prompt", text }),
+    toolResults: () => ({ kind: "text", text: "" }),
+    turn: () => {
+      throw Error("unexpected turn");
+    },
+    logout: () => void signedOut++,
+  };
+  const { app } = mount(provider, session, 112, 18, (message) =>
+    closed.push(message),
+  );
+  app.press("?");
+  assert.ok(app.find("Sign out"));
+  app.press("escape");
+  const plain = fixture(1);
+  plain.press("?");
+  assert.ok(plain.find("Actions"));
+  assert.equal(plain.find("Sign out"), null);
+  app.type("/logout");
+  app.press("enter");
+  assert.equal(signedOut, 1);
+  assert.deepEqual(closed, ["Signed out of offline.\n"]);
 });

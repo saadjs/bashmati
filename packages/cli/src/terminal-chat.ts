@@ -8,24 +8,25 @@ import {
   runApp,
   split,
   text,
+  Textarea,
   type AppOptions,
   type Frame,
   type Key,
   type Rect,
 } from "tui";
 import { drawActions } from "./actions.ts";
-import { composerRows, drawComposer, drawQueued } from "./composer.ts";
+import { composerField, composerRows, drawQueued } from "./composer.ts";
 import { replay, type ChatDisplay } from "./history.ts";
+import { signedOut } from "./output.ts";
 import { PromptHistory } from "./prompt-history.ts";
 import { statusLine } from "./status.ts";
 import { transcriptSearch } from "./transcript-search.ts";
 import { TranscriptView } from "./transcript-view.ts";
 import { createTurns } from "./turns.ts";
-import { ignore, mutedLine, typed } from "./ui.ts";
-
-type Mode = "chat" | "reader" | "find";
+import { mutedLine, typed } from "./ui.ts";
 
 const CHAT_COLUMNS = 100;
+const BUSY = "Finish or cancel the current turn first";
 
 const theme = {
   ...defaultTheme,
@@ -43,26 +44,25 @@ export function chatScreen<Message>(
   provider: Provider<Message>,
   first: Session<Message>,
   redraw: () => void,
-  close: () => void,
+  close: (message?: string) => void,
 ) {
   let session = first;
-  let mode: Mode = "chat";
-  let findOrigin: Mode = "chat";
+  let mode: "chat" | "reader" = "chat";
   let palette = false;
   let search: ReturnType<typeof transcriptSearch> | undefined;
   let draft = "";
   let feedback = "";
-  let edit: (value: string) => void = ignore;
+  let setComposerValue: ((value: string) => void) | undefined;
   const transcript = new TranscriptView();
-  const history = new PromptHistory();
+  let history = new PromptHistory();
 
   const display: ChatDisplay = {
     onPrompt(value) {
       transcript.log.add("prompt", value);
       history.add(value);
     },
-    onText: (value) => transcript.log.add("text", value, true),
-    onThinking: (value) => transcript.log.add("thinking", value, true),
+    onText: (value) => transcript.log.add("text", value),
+    onThinking: (value) => transcript.log.add("thinking", value),
     onCommand: (value) => transcript.log.add("command", value),
     onOutput: (value, isError) =>
       transcript.log.add(isError ? "errorOutput" : "output", value),
@@ -84,22 +84,47 @@ export function chatScreen<Message>(
     mode = mode === "reader" ? "chat" : "reader";
   }
 
-  function find() {
-    findOrigin = mode;
-    mode = "find";
+  function edit(value: string) {
+    if (mode === "chat" && !search && setComposerValue) {
+      setComposerValue(value);
+    } else {
+      draft = value;
+      feedback = "";
+    }
+  }
+
+  function find(frame: Frame) {
+    search = transcriptSearch(
+      transcript.searchRows(frame, chatArea(frame.rect).columns - 1),
+      (row, query) => {
+        transcript.jumpTo(row, query);
+        mode = "reader";
+        search = undefined;
+      },
+      () => (search = undefined),
+    );
   }
 
   function fresh() {
-    if (turns.busy) {
-      feedback = "Finish or cancel the current turn first";
+    if (turns.activity) {
+      feedback = BUSY;
       return;
     }
     session = newSession<Message>(session.cwd, session.provider);
     transcript.reset();
-    history.clear();
+    history = new PromptHistory();
     edit("");
-    feedback = "";
     mode = "chat";
+  }
+
+  function logout() {
+    if (!provider.logout) return;
+    if (turns.activity) {
+      feedback = BUSY;
+      return;
+    }
+    provider.logout();
+    close(signedOut(session.provider));
   }
 
   function send(value: string) {
@@ -107,44 +132,31 @@ export function chatScreen<Message>(
     if (!prompt) return;
     if (prompt === "/exit") return turns.quit();
     if (prompt === "/new") return fresh();
+    if (prompt === "/logout" && provider.logout) return logout();
     edit("");
     if (prompt === "/help") {
       palette = true;
       return;
     }
     history.unpark();
-    feedback = "";
     turns.submit(prompt);
   }
 
   function action(name: string, frame: Frame) {
     palette = false;
     feedback = "";
-    if (name === "reader") toggleReader();
-    if (name === "find") find();
-    if (name === "new") fresh();
-    if (name === "exit") turns.quit();
+    if (name === "reader") return toggleReader();
+    if (name === "find") return find(frame);
+    if (name === "new") return fresh();
+    if (name === "exit") return turns.quit();
+    if (name === "logout") return logout();
     if (name === "copy") {
-      const entries = transcript.log.entries;
-      const last = entries.findLast((entry) => entry.kind === "text");
+      const last = transcript.log.entries.findLast(
+        (entry) => entry.kind === "text",
+      );
       if (last) frame.copy(last.body);
       feedback = last ? "Latest reply copied" : "No reply to copy";
     }
-  }
-
-  function openSearch(frame: Frame, columns: number) {
-    return transcriptSearch(
-      transcript.searchRows(frame, columns),
-      (row, query) => {
-        transcript.jumpTo(row, query);
-        mode = "reader";
-        search = undefined;
-      },
-      () => {
-        mode = findOrigin;
-        search = undefined;
-      },
-    );
   }
 
   function status() {
@@ -156,11 +168,7 @@ export function chatScreen<Message>(
 
   function view(frame: Frame) {
     const area = chatArea(frame.rect);
-    if (mode === "find") {
-      search ??= openSearch(frame, area.columns - 1);
-      search.view(frame);
-      return;
-    }
+    if (search) return search.view(frame);
     const reading = mode === "reader";
     const [head, body, , pending, stats, composer, hints] = split(
       area,
@@ -179,23 +187,32 @@ export function chatScreen<Message>(
       const title = `Transcript  ·  ${session.id}`;
       text(frame, head.x, head.y, title, frame.theme.heading, head);
     } else {
-      edit = drawComposer(frame, composer, {
-        draft,
-        title: turns.busy ? turns.activity : "Message",
-        placeholder: turns.busy
-          ? "Steer the agent…"
-          : "Ask about this workspace…",
-        onValueChange(value, details) {
-          if (!draft && details.key && typed(details.key, "?")) {
-            details.cancel();
-            palette = true;
-            return;
-          }
-          draft = value;
-          feedback = "";
+      const field = composerField(frame, composer, turns.activity ?? "Message");
+      Textarea.Root(
+        frame,
+        {
+          id: "message",
+          label: "Message",
+          value: draft,
+          placeholder: turns.activity
+            ? "Steer the agent…"
+            : "Ask about this workspace…",
+          onValueChange(value, { key, cancel }) {
+            if (!draft && key && typed(key, "?")) {
+              cancel();
+              palette = true;
+              return;
+            }
+            draft = value;
+            feedback = "";
+          },
+          onSubmit: send,
         },
-        onSubmit: send,
-      });
+        (root) => {
+          setComposerValue = root.api.setValue;
+          Textarea.Field(root, field);
+        },
+      );
       drawQueued(frame, pending, turns.queued);
       mutedLine(frame, stats, status());
     }
@@ -210,6 +227,7 @@ export function chatScreen<Message>(
       drawActions(
         frame,
         area,
+        Boolean(provider.logout),
         (name) => action(name, frame),
         () => (palette = false),
       );
@@ -223,7 +241,7 @@ export function chatScreen<Message>(
       return true;
     }
     if (typed(key, "/")) {
-      find();
+      find(frame);
       return true;
     }
     const said = transcript.readerKey(key, frame);
@@ -233,7 +251,7 @@ export function chatScreen<Message>(
   }
 
   function chatKeys(key: Key) {
-    if (key.name === "escape" && turns.busy) {
+    if (key.name === "escape" && turns.activity) {
       turns.cancel();
       return true;
     }
@@ -263,7 +281,7 @@ export function chatScreen<Message>(
       turns.quit();
       return true;
     }
-    if (mode === "find") return search?.keys(key) ?? false;
+    if (search) return search.keys(key);
     if (matchesShortcut(key, "ctrl+o")) {
       feedback = "";
       toggleReader();
@@ -271,7 +289,7 @@ export function chatScreen<Message>(
     }
     if (matchesShortcut(key, "ctrl+f")) {
       feedback = "";
-      find();
+      find(frame);
       return true;
     }
     if (key.name === "f1" || (mode === "reader" && typed(key, "?"))) {
@@ -289,7 +307,7 @@ export async function terminalChat<Message>(
   provider: Provider<Message>,
   session: Session<Message>,
 ) {
-  const done = Promise.withResolvers<void>();
+  const done = Promise.withResolvers<string | undefined>();
   const screen = chatScreen(
     provider,
     session,
@@ -303,11 +321,10 @@ export async function terminalChat<Message>(
   });
   process.once("exit", screen.cancel);
   const tick = setInterval(() => app.redraw(), 1000);
-  try {
-    await done.promise;
-  } finally {
+  const message = await done.promise.finally(() => {
     clearInterval(tick);
     process.off("exit", screen.cancel);
     app.stop();
-  }
+  });
+  if (message) process.stderr.write(message);
 }

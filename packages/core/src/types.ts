@@ -59,6 +59,7 @@ export type Provider<Message> = {
   toolResults: (results: ToolResult[], notes: string[]) => Message;
   turn: (history: Message[], request: TurnRequest) => Promise<Turn<Message>>;
   history: (messages: Message[]) => HistoryItem[];
+  logout?: () => void;
 };
 
 export type ProviderOptions = {
@@ -68,4 +69,4 @@ export type ProviderOptions = {
 
 export type ProviderFactory<Message> = (
   options: ProviderOptions,
-) => Provider<Message>;
+) => Provider<Message> | Promise<Provider<Message>>;

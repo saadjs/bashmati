@@ -8,12 +8,14 @@ Node 24+.
 
 ```bash
 pnpm install
-export ANTHROPIC_API_KEY=sk-ant-...
+export ANTHROPIC_API_KEY=sk-ant-...   # for anthropic
+export OPENAI_API_KEY=sk-...          # for openai, or sign in with ChatGPT on first use
 
 node packages/cli/src/main.ts                         # chat
 node packages/cli/src/main.ts "fix the failing test"  # one prompt, then exit
 node packages/cli/src/main.ts -c "now add a test"     # continue the latest session
 node packages/cli/src/main.ts -m haiku -e low         # pick model and effort
+node packages/cli/src/main.ts -m openai/sol           # OpenAI
 ```
 
 | Flag                     |                                                                                                 |
@@ -22,7 +24,17 @@ node packages/cli/src/main.ts -m haiku -e low         # pick model and effort
 | `-r`, `--resume [id]`    | continue a session by any unique part of its id, or pick one (ctrl+p/ctrl+n)                    |
 | `-l`, `--list`           | list sessions                                                                                   |
 | `-m`, `--model <spec>`   | `provider/model`, a model id, or `opus`, `fable`, `sonnet`, `haiku` (`$BASHMATI_MODEL`, `opus`) |
-| `-e`, `--effort <level>` | `low`, `medium`, `high`, `xhigh`, `max` (`$BASHMATI_EFFORT`, `medium`)                          |
+| `-e`, `--effort <level>` | `low`, `medium`, `high`, `xhigh`, `max` (`$BASHMATI_EFFORT`; Anthropic defaults to `medium`)    |
+| `--login <provider>`     | sign in (`openai`: Sign in with ChatGPT)                                                        |
+| `--logout <provider>`    | sign out                                                                                        |
+
+### OpenAI
+
+`-m openai/<model>`: `astra`, `sol` (default), `terra`, `luna`, or a model id. Astra defaults to `medium` effort; all other OpenAI models default to `high`. Terra and Luna also accept `none`.
+
+`OPENAI_API_KEY` wins if set. Otherwise the first run signs in with ChatGPT: a browser opens, or paste the URL
+it redirects to. Tokens go in `${BASHMATI_HOME:-~/.bashmati}/auth.json` and refresh on their own; usage counts
+against your ChatGPT plan, so cost shows `$—`.
 
 ## Chat
 
@@ -35,6 +47,7 @@ node packages/cli/src/main.ts -m haiku -e low         # pick model and effort
 | Ctrl+F           | Find in the full transcript                                      |
 | ? or `/help`     | Open actions (when the message is empty), e.g. copy latest reply |
 | `/new` / `/exit` | Start a new session with the current model and effort / quit     |
+| `/logout`        | Sign out of ChatGPT and quit                                     |
 
 ### Full transcript
 
@@ -98,6 +111,7 @@ Saved only at complete history; interrupted runs can be continued.
 | ------------------------------ | -------------------------------------------------------------- |
 | `packages/core`                | loop, bash tool, sessions, `Provider` type                     |
 | `packages/providers/anthropic` | Claude, through `@anthropic-ai/sdk`                            |
+| `packages/providers/openai`    | OpenAI Responses API, API key or Sign in with ChatGPT          |
 | `packages/cli`                 | flags, session picker, chat, status line, loading the provider |
 
 ## Development
@@ -122,5 +136,8 @@ No code comments (`lint/no-comments.ts`), `#!` excepted.
 | `toolResults` | build a tool-results message                                              |
 | `turn`        | run one model turn; stream text and thinking; report token usage and cost |
 | `history`     | turn saved messages into prompts, text, thinking, tool calls and results  |
+| `logout`      | optional; enable `/logout` for this chat                                  |
+
+Providers that support sign-in can also export `auth` with `login` and `logout` for the CLI flags.
 
 Template: `packages/providers/anthropic`. Add to CLI dependencies.

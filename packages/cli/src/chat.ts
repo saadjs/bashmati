@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline";
 import { newSession, run, type Provider, type Session } from "@bashmati/core";
 import { replay } from "./history.ts";
-import { describe, dim, display, print } from "./output.ts";
+import { describe, dim, display, print, signedOut } from "./output.ts";
 import { statusLine } from "./status.ts";
 
 const quoted = (text: string) =>
@@ -85,6 +85,12 @@ export async function chat<Message>(
     const prompt = line.trim();
 
     if (prompt === "/exit") {
+      break;
+    }
+
+    if (prompt === "/logout" && provider.logout) {
+      provider.logout();
+      print("note", signedOut(session.provider));
       break;
     }
 

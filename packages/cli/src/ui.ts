@@ -1,7 +1,5 @@
 import { text, truncate, type Frame, type Key, type Rect } from "tui";
 
-export function ignore() {}
-
 export function typed(key: Key, ...chars: string[]) {
   return (
     key.name === "char" && !key.ctrl && !key.alt && chars.includes(key.text)

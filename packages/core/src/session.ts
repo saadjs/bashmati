@@ -1,15 +1,8 @@
 import { randomBytes } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, parse } from "node:path";
 import { z } from "zod";
+import { homeDirectory, writeJson } from "./storage.ts";
 import type { TokenUsage } from "./types.ts";
 
 const usageSchema = z.object({
@@ -49,17 +42,6 @@ export function recordUsage(
       : total.costUsd + turn.costUsd;
 }
 
-export type Session<Message> = {
-  id: string;
-  provider: string;
-  model: string;
-  effort: string;
-  cwd: string;
-  title: string;
-  messages: Message[];
-  usage: SessionUsage;
-};
-
 function sessionSchema<Message>() {
   return z.object({
     id: z.string(),
@@ -73,9 +55,9 @@ function sessionSchema<Message>() {
   });
 }
 
-export function homeDirectory(): string {
-  return process.env.BASHMATI_HOME ?? join(homedir(), ".bashmati");
-}
+export type Session<Message> = z.infer<
+  ReturnType<typeof sessionSchema<Message>>
+>;
 
 function sessionDirectory(cwd: string): string {
   const name = cwd.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -92,12 +74,9 @@ export function newSession<Message>(
   provider: string,
 ): Session<Message> {
   const digits = new Date().toISOString().replace(/\D/g, "");
-  const date = digits.slice(0, 8);
-  const time = digits.slice(8, 14);
-  const suffix = randomBytes(2).toString("hex");
 
   return {
-    id: `${date}-${time}-${suffix}`,
+    id: `${digits.slice(0, 8)}-${digits.slice(8, 14)}-${randomBytes(2).toString("hex")}`,
     provider,
     model: "",
     effort: "",
@@ -117,12 +96,7 @@ export function newSession<Message>(
 }
 
 export function saveSession<Message>(session: Session<Message>): void {
-  const file = sessionFile(session.cwd, session.id);
-  const temporary = `${file}.tmp`;
-
-  mkdirSync(sessionDirectory(session.cwd), { recursive: true });
-  writeFileSync(temporary, JSON.stringify(session, null, 2), { mode: 0o600 });
-  renameSync(temporary, file);
+  writeJson(sessionFile(session.cwd, session.id), session);
 }
 
 export function loadSession<Message>(

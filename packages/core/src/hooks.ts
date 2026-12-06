@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { runBash } from "./bash.ts";
-import { homeDirectory } from "./session.ts";
+import { homeDirectory } from "./storage.ts";
 
 const TIMEOUT_S = 600;
 const BLOCK = 2;
@@ -41,10 +41,11 @@ export async function runHooks(
   );
   signal?.throwIfAborted();
 
+  const blocked: string[] = [];
   results.forEach(({ output, code }, i) => {
-    if (code !== 0 && code !== BLOCK)
+    if (code === BLOCK) blocked.push(output);
+    else if (code !== 0)
       onProblem?.(`${name} hook ${files[i]} failed:\n${output}`);
   });
-  const blocked = results.filter(({ code }) => code === BLOCK);
-  return blocked.map(({ output }) => output).join("\n\n") || undefined;
+  return blocked.length ? blocked.join("\n\n") : undefined;
 }

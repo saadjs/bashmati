@@ -1,11 +1,11 @@
 const PREVIEW_LINES = 5;
 
-type Entry = {
-  kind: "text" | "note" | "thinking" | "output";
-  text: string;
-};
+type Kind = "text" | "note" | "thinking" | "output";
+let thinking = false;
 
-let previous: Entry["kind"] | undefined;
+export function signedOut(provider: string): string {
+  return `Signed out of ${provider}.\n`;
+}
 
 export function fail(message: string): never {
   console.error(message);
@@ -20,7 +20,7 @@ export function dim(text: string): string {
   return process.stderr.isTTY ? `\x1b[2m${text}\x1b[0m` : text;
 }
 
-function render({ kind, text }: Entry): string {
+function render(kind: Kind, text: string): string {
   if (kind === "thinking") {
     return dim("Thinking...");
   }
@@ -40,11 +40,11 @@ function render({ kind, text }: Entry): string {
   return text;
 }
 
-export function print(kind: Entry["kind"], text: string) {
-  if (kind === "thinking" && previous === "thinking") return;
-  const entry = { kind, text: previous === "thinking" ? `\n${text}` : text };
-  previous = kind;
-  (kind === "text" ? process.stdout : process.stderr).write(render(entry));
+export function print(kind: Kind, text: string) {
+  if (kind === "thinking" && thinking) return;
+  const rendered = render(kind, thinking ? `\n${text}` : text);
+  thinking = kind === "thinking";
+  (kind === "text" ? process.stdout : process.stderr).write(rendered);
 }
 
 export const display = {
