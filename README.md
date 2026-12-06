@@ -1,6 +1,6 @@
 # bashmati
 
-A minimal agent harness: one loop, one `bash` tool, sessions as JSON. **No sandbox, no approval prompt.**
+A minimal agent harness: one loop, one `bash` tool, sessions as JSONL. **No sandbox, no approval prompt.**
 
 ## Run
 
@@ -110,7 +110,7 @@ out=$(npm test 2>&1) || { echo "$out" | tail -50; exit 2; }
 ## Sessions
 
 ```
-${BASHMATI_HOME:-~/.bashmati}/sessions/<cwd>/<timestamp>-<random>.json
+${BASHMATI_HOME:-~/.bashmati}/sessions/<cwd>/<timestamp>-<random>.jsonl
 ```
 
 Saved only at complete history; interrupted runs can be continued.

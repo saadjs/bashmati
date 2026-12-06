@@ -1,8 +1,14 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, parse } from "node:path";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+} from "node:fs";
+import { dirname, join, parse } from "node:path";
 import { z } from "zod";
-import { homeDirectory, writeJson } from "./storage.ts";
+import { homeDirectory } from "./storage.ts";
 import type { TokenUsage } from "./types.ts";
 
 const usageSchema = z.object({
@@ -66,7 +72,7 @@ function sessionDirectory(cwd: string): string {
 }
 
 function sessionFile(cwd: string, id: string): string {
-  return join(sessionDirectory(cwd), `${id}.json`);
+  return join(sessionDirectory(cwd), `${id}.jsonl`);
 }
 
 export function newSession<Message>(
@@ -95,17 +101,34 @@ export function newSession<Message>(
   };
 }
 
+const saved = new WeakMap<object, number>();
+
 export function saveSession<Message>(session: Session<Message>): void {
-  writeJson(sessionFile(session.cwd, session.id), session);
+  const file = sessionFile(session.cwd, session.id);
+  const messages = session.messages.slice(saved.get(session) ?? 0);
+
+  mkdirSync(dirname(file), { recursive: true });
+  appendFileSync(file, `${JSON.stringify({ ...session, messages })}\n`, {
+    mode: 0o600,
+  });
+  saved.set(session, session.messages.length);
 }
 
 export function loadSession<Message>(
   cwd: string,
   id: string,
 ): Session<Message> {
-  const json = readFileSync(sessionFile(cwd, id), "utf8");
+  const session = readFileSync(sessionFile(cwd, id), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => sessionSchema<Message>().parse(JSON.parse(line)))
+    .reduce((all, line) => ({
+      ...line,
+      messages: all.messages.concat(line.messages),
+    }));
 
-  return sessionSchema<Message>().parse(JSON.parse(json));
+  saved.set(session, session.messages.length);
+  return session;
 }
 
 export function listSessions(cwd: string): string[] {
@@ -119,7 +142,7 @@ export function listSessions(cwd: string): string[] {
     .flatMap((file) => {
       const { name, ext } = parse(file);
 
-      return ext === ".json" ? [name] : [];
+      return ext === ".jsonl" ? [name] : [];
     })
     .toSorted();
 }
