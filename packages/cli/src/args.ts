@@ -5,8 +5,8 @@ export const USAGE = `usage: bashmati [options] [prompt]
   -c, --continue        continue the latest session in this directory
   -r, --resume [id]     continue a session by unique id part, or pick one
   -l, --list            list this directory's sessions
-  -m, --model <spec>    provider/model, model id, or opus|fable|sonnet|haiku
-                        or openai/astra|sol|terra|luna ($BASHMATI_MODEL, opus)
+  -m, --model <spec>    opus|fable|sonnet|haiku|astra|sol|terra|luna, a known model id,
+                        or provider/model for any other id ($BASHMATI_MODEL, opus)
   -e, --effort <level>  low|medium|high|xhigh|max, or none (OpenAI terra and luna)
                         $BASHMATI_EFFORT; default: medium, or high for OpenAI except astra
                         defaults can also live in ~/.bashmati/config

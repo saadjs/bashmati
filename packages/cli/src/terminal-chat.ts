@@ -23,7 +23,8 @@ import {
   type Command,
 } from "./composer.ts";
 import { replay, type ChatDisplay } from "./history.ts";
-import { signedOut } from "./output.ts";
+import { describe, signedOut } from "./output.ts";
+import type { Models } from "./provider.ts";
 import { PromptHistory } from "./prompt-history.ts";
 import { statusLine } from "./status.ts";
 import { transcriptSearch } from "./transcript-search.ts";
@@ -33,6 +34,9 @@ import { mutedLine, typed } from "./ui.ts";
 
 const CHAT_COLUMNS = 100;
 const BUSY = "Finish or cancel the current turn first";
+const MODEL_HINT =
+  "Starts a new session, so this context is not re-billed at full price";
+const EFFORT_HINT = "Re-bills this context once at full price";
 
 const theme = {
   ...defaultTheme,
@@ -47,12 +51,22 @@ function chatArea(screen: Rect) {
 }
 
 export function chatScreen<Message>(
-  provider: Provider<Message>,
+  firstProvider: Provider<Message>,
   first: Session<Message>,
   redraw: () => void,
   close: (message?: string) => void,
+  models?: Models<Message>,
 ) {
+  let provider = firstProvider;
   let session = first;
+  let modelNames: string[] = [];
+  void models?.list().then(
+    (names) => {
+      modelNames = names;
+      redraw();
+    },
+    () => {},
+  );
   let mode: "chat" | "reader" = "chat";
   let palette = false;
   let search: ReturnType<typeof transcriptSearch> | undefined;
@@ -77,7 +91,7 @@ export function chatScreen<Message>(
   replay(provider, session, display);
 
   const turns = createTurns({
-    provider,
+    provider: () => provider,
     session: () => session,
     display,
     notice: (value) => transcript.log.add("notice", value),
@@ -118,9 +132,9 @@ export function chatScreen<Message>(
     return Boolean(turns.activity);
   }
 
-  function fresh() {
+  function fresh(name = session.provider) {
     if (busy()) return;
-    session = newSession<Message>(session.cwd, session.provider);
+    session = newSession<Message>(session.cwd, name);
     transcript.reset();
     history = new PromptHistory();
     edit("");
@@ -141,33 +155,98 @@ export function chatScreen<Message>(
     feedback = last ? "Latest reply copied" : "No reply to copy";
   }
 
-  const commands: Command[] = [
-    {
-      name: "/compact",
-      about: "Replace the context with a summary",
-      run: () => busy() || turns.submit("/compact"),
-    },
-    { name: "/copy", about: "Copy the latest reply", run: copy },
-    { name: "/exit", about: "Quit", run: turns.quit },
-    { name: "/find", about: "Find in the transcript (Ctrl+F)", run: find },
-    { name: "/logout", about: "Sign out and quit", run: logout },
-    { name: "/new", about: "Start a new session", run: fresh },
-    {
-      name: "/transcript",
-      about: "Read the full transcript (Ctrl+O)",
-      run: toggleReader,
-    },
-  ].filter(({ name }) => name !== "/logout" || provider.logout);
+  async function reload(model: string, effort?: string) {
+    if (busy() || !models) return;
+    try {
+      const loaded = await models
+        .load(model, effort ?? provider.effort)
+        .catch(() => models.load(model, effort));
+      if (!busy()) {
+        provider = loaded.provider;
+        if (!effort) fresh(loaded.name);
+      }
+    } catch (cause) {
+      feedback = describe(cause);
+    }
+    redraw();
+  }
 
-  const matching = (value: string) =>
-    /^\/\S*$/.test(value.trim())
-      ? commands.filter(({ name }) => name.startsWith(value.trim()))
+  const menus = [
+    {
+      name: "/effort",
+      about: "Switch effort",
+      hint: () => (session.messages.length ? EFFORT_HINT : ""),
+      list: () => provider.efforts ?? [],
+      pick: (effort: string) =>
+        reload(`${session.provider}/${provider.model}`, effort),
+    },
+    {
+      name: "/model",
+      about: "Switch model (starts a new session)",
+      hint: () => MODEL_HINT,
+      list: () => modelNames,
+      pick: (model: string) => reload(model),
+    },
+  ];
+
+  const menuFor = (value: string) =>
+    menus.find(({ name }) => models && value.startsWith(`${name} `));
+
+  const commands = (): Command[] =>
+    [
+      {
+        name: "/compact",
+        about: "Replace the context with a summary",
+        run: () => busy() || turns.submit("/compact"),
+      },
+      { name: "/copy", about: "Copy the latest reply", run: copy },
+      { name: "/exit", about: "Quit", run: turns.quit },
+      { name: "/find", about: "Find in the transcript (Ctrl+F)", run: find },
+      { name: "/logout", about: "Sign out and quit", run: logout },
+      { name: "/new", about: "Start a new session", run: () => fresh() },
+      {
+        name: "/transcript",
+        about: "Read the full transcript (Ctrl+O)",
+        run: toggleReader,
+      },
+      ...menus.map(({ name, about }) => ({
+        name,
+        about,
+        run() {
+          mode = "chat";
+          edit(`${name} `);
+        },
+      })),
+    ]
+      .filter(({ name }) => {
+        const menu = menus.find((known) => known.name === name);
+        return menu
+          ? models && menu.list().length
+          : name !== "/logout" || provider.logout;
+      })
+      .toSorted((a, b) => a.name.localeCompare(b.name));
+
+  function matching(value: string): Command[] {
+    const command = value.trim();
+    const menu = menuFor(value);
+    if (menu) {
+      const wanted = value.slice(menu.name.length).trim();
+      const known = menu.list().filter((name) => name.startsWith(wanted));
+      return (known.length || !wanted ? known : [wanted]).map((name) => ({
+        name,
+        about: "",
+        run: () => void menu.pick(name),
+      }));
+    }
+    return /^\/\S*$/.test(command)
+      ? commands().filter(({ name }) => name.startsWith(command))
       : [];
+  }
 
   function send(value: string, frame: Frame) {
     const command = matching(value)[picked];
     const prompt = value.trim();
-    if (!command && !prompt) return;
+    if (!command && (!prompt || menuFor(value))) return;
     edit("");
     if (command) return command.run(frame);
     history.unpark();
@@ -240,14 +319,18 @@ export function chatScreen<Message>(
     if (reading) {
       mutedLine(frame, hints, feedback || transcript.hint());
     } else {
-      const place = feedback || basename(session.cwd) || session.cwd;
+      const place =
+        feedback ||
+        menuFor(draft)?.hint() ||
+        basename(session.cwd) ||
+        session.cwd;
       mutedLine(frame, hints, place, draft ? "" : "? for actions");
     }
     if (palette) {
       drawActions(
         frame,
         area,
-        commands,
+        commands(),
         (command) => {
           palette = false;
           feedback = "";
@@ -335,6 +418,7 @@ export function chatScreen<Message>(
 export async function terminalChat<Message>(
   provider: Provider<Message>,
   session: Session<Message>,
+  models?: Models<Message>,
 ) {
   const done = Promise.withResolvers<string | undefined>();
   const screen = chatScreen(
@@ -342,6 +426,7 @@ export async function terminalChat<Message>(
     session,
     () => app.redraw(),
     done.resolve,
+    models,
   );
   const app = runApp({
     ...screen.options,

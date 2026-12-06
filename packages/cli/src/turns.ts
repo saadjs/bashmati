@@ -16,7 +16,7 @@ type ActiveTurn = {
 };
 
 type TurnOptions<Message> = {
-  provider: Provider<Message>;
+  provider: () => Provider<Message>;
   session: () => Session<Message>;
   display: ChatDisplay;
   notice: (text: string) => void;
@@ -101,7 +101,7 @@ export function createTurns<Message>(options: TurnOptions<Message>) {
     try {
       const session = options.session();
       const stop = await run(
-        options.provider,
+        options.provider(),
         session,
         prompt,
         hooks(turn),

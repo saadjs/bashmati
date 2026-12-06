@@ -419,6 +419,70 @@ test("typing a slash lists commands to cycle through and run", () => {
   assert.equal(app.find("/new"), null);
 });
 
+const idle = (model: string, effort = "low"): Provider<HistoryItem> => ({
+  model,
+  effort,
+  efforts: ["low", "high"],
+  history: (messages) => messages,
+  userMessage: (text) => ({ kind: "prompt", text }),
+  toolResults: () => ({ kind: "text", text: "" }),
+  turn: () => {
+    throw Error("unexpected turn");
+  },
+});
+
+test("/effort and /model list their choices; only a model switch starts a new session", async () => {
+  const session = newSession<HistoryItem>(process.cwd(), "offline");
+  session.messages = [{ kind: "prompt", text: "Earlier work" }];
+  const loaded: string[] = [];
+  const screen = chatScreen(
+    idle("first"),
+    session,
+    () => app.frame.redraw(),
+    () => {},
+    {
+      list: async () => ["opus", "sonnet", "sol"],
+      async load(model, effort) {
+        loaded.push(effort ? `${model} ${effort}` : model);
+        if (model === "sonet") throw Error("unknown model");
+        return {
+          name: "other",
+          provider: idle(model.replace("offline/", ""), effort),
+        };
+      },
+    },
+  );
+  const app = createTestApp({ ...screen.options, columns: 112, rows: 18 });
+  await delay(0);
+  app.type("/ef");
+  app.press("enter");
+  assert.ok(app.find("› low"));
+  assert.ok(app.find("Re-bills this context"));
+  app.press("ctrl+n");
+  app.press("enter");
+  await waitFor(() => Boolean(app.find("first high")));
+  assert.ok(app.find("Earlier work"));
+  app.type("/m");
+  assert.ok(app.find("› /model"));
+  app.press("enter");
+  assert.ok(app.find("› opus"));
+  assert.ok(app.find("Starts a new session"));
+  app.type("so");
+  assert.equal(app.find("opus"), null);
+  assert.ok(app.find("› sonnet"));
+  app.press("ctrl+n");
+  assert.ok(app.find("› sol"));
+  app.press("enter");
+  await waitFor(() => Boolean(app.find("sol high")));
+  assert.deepEqual(loaded, ["offline/first high", "sol high"]);
+  assert.equal(app.find("Earlier work"), null);
+  app.type("/model sonet");
+  assert.ok(app.find("› sonet"));
+  app.press("enter");
+  await waitFor(() => Boolean(app.find("unknown model")));
+  assert.ok(app.find("sol high"));
+});
+
 test("messages sent mid-turn steer at the next step, or start the next turn", async (t) => {
   const session = activeSession(t);
   const gates = [0, 1, 2].map(() => Promise.withResolvers<void>());

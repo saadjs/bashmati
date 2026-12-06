@@ -42,6 +42,11 @@ const models: Model[] = [
   },
 ];
 
+export const aliases = models.map((model) => model.alias);
+
+export const knows = (name: string) =>
+  models.some((model) => model.alias === name || model.id === name);
+
 const usOnlyMultiplier = 1.1;
 const cacheWrite = 1.25;
 

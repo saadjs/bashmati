@@ -2,6 +2,7 @@ import { createInterface } from "node:readline";
 import { newSession, run, type Provider, type Session } from "@bashmati/core";
 import { replay } from "./history.ts";
 import { describe, dim, display, print, signedOut } from "./output.ts";
+import type { Models } from "./provider.ts";
 import { statusLine } from "./status.ts";
 
 const quoted = (text: string) =>
@@ -45,6 +46,7 @@ export async function runPrompt<Message>(
 export async function chat<Message>(
   provider: Provider<Message>,
   first: Session<Message>,
+  models?: Models<Message>,
 ) {
   if (
     process.stdin.isTTY &&
@@ -53,7 +55,7 @@ export async function chat<Message>(
     process.env.TERM?.toLowerCase() !== "dumb"
   ) {
     const { terminalChat } = await import("./terminal-chat.ts");
-    return terminalChat(provider, first);
+    return terminalChat(provider, first, models);
   }
 
   let session = first;

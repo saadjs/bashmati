@@ -8,6 +8,7 @@ type Item = OpenAI.Responses.ResponseInputItem;
 const EFFORTS = ["none", "low", "medium", "high", "xhigh", "max"] as const;
 
 export const auth = { login, logout };
+export { aliases as models, knows } from "./usage.ts";
 
 function stopReason(
   response: OpenAI.Responses.Response,
@@ -87,19 +88,25 @@ function historyItem(item: Item): HistoryItem[] {
 }
 
 const createProvider: ProviderFactory<Item[]> = async (options) => {
-  const { model, defaultEffort } = modelSettings(options.model ?? "sol");
+  const { model, defaultEffort, acceptsNone } = modelSettings(
+    options.model ?? "sol",
+  );
+  const efforts = acceptsNone ? EFFORTS : EFFORTS.slice(1);
   const requested = options.effort ?? defaultEffort;
-  const effort = EFFORTS.find((known) => known === requested);
+  const effort = efforts.find((known) => known === requested);
 
   if (effort === undefined) {
     throw new Error(
-      `effort "${options.effort}" is not one of: ${EFFORTS.join(", ")}`,
+      `effort "${options.effort}" is not one of: ${efforts.join(", ")}`,
     );
   }
 
   const apiKey = process.env.OPENAI_API_KEY?.trim() || undefined;
 
   if (!apiKey && !signedIn()) {
+    if (options.signIn === false) {
+      throw new Error("not signed in: run bashmati --login openai");
+    }
     process.stderr.write("OPENAI_API_KEY is not set.\n");
     await login();
   }
@@ -111,6 +118,7 @@ const createProvider: ProviderFactory<Item[]> = async (options) => {
   return {
     model,
     effort,
+    efforts,
     contextWindow,
     logout: apiKey ? undefined : logout,
 

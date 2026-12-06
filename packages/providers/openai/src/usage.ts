@@ -11,9 +11,25 @@ const models = [
     cacheRead: 0.4,
   },
   { alias: "sol", id: "gpt-6.2-sol", input: 2, output: 10, cacheRead: 0.1 },
-  { alias: "terra", id: "gpt-6.1-terra", input: 1, output: 5, cacheRead: 0.05 },
-  { alias: "luna", id: "gpt-6-luna", input: 0.1, output: 0.5, cacheRead: 0.01 },
+  {
+    alias: "terra",
+    id: "gpt-6.1-terra",
+    none: true,
+    input: 1,
+    output: 5,
+    cacheRead: 0.05,
+  },
+  {
+    alias: "luna",
+    id: "gpt-6-luna",
+    none: true,
+    input: 0.1,
+    output: 0.5,
+    cacheRead: 0.01,
+  },
 ];
+
+export const aliases = models.map((model) => model.alias);
 
 function findModel(requested: string) {
   return models.find(
@@ -21,11 +37,14 @@ function findModel(requested: string) {
   );
 }
 
+export const knows = (name: string) => findModel(name) !== undefined;
+
 export function modelSettings(requested: string) {
   const model = findModel(requested);
   return {
     model: model?.id ?? requested,
     defaultEffort: model?.effort ?? "high",
+    acceptsNone: model?.none ?? !model,
   };
 }
 

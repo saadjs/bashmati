@@ -15,18 +15,18 @@ node packages/cli/src/main.ts                         # chat
 node packages/cli/src/main.ts "fix the failing test"  # one prompt, then exit
 node packages/cli/src/main.ts -c "now add a test"     # continue the latest session
 node packages/cli/src/main.ts -m haiku -e low         # pick model and effort
-node packages/cli/src/main.ts -m openai/sol           # OpenAI
+node packages/cli/src/main.ts -m sol                  # OpenAI
 ```
 
-| Flag                     |                                                                                                 |
-| ------------------------ | ----------------------------------------------------------------------------------------------- |
-| `-c`, `--continue`       | continue the latest session                                                                     |
-| `-r`, `--resume [id]`    | continue a session by any unique part of its id, or pick one (ctrl+p/ctrl+n)                    |
-| `-l`, `--list`           | list sessions                                                                                   |
-| `-m`, `--model <spec>`   | `provider/model`, a model id, or `opus`, `fable`, `sonnet`, `haiku` (`$BASHMATI_MODEL`, `opus`) |
-| `-e`, `--effort <level>` | `low`, `medium`, `high`, `xhigh`, `max` (`$BASHMATI_EFFORT`; Anthropic defaults to `medium`)    |
-| `--login <provider>`     | sign in (`openai`: Sign in with ChatGPT)                                                        |
-| `--logout <provider>`    | sign out                                                                                        |
+| Flag                     |                                                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-c`, `--continue`       | continue the latest session                                                                                                                             |
+| `-r`, `--resume [id]`    | continue a session by any unique part of its id, or pick one (ctrl+p/ctrl+n)                                                                            |
+| `-l`, `--list`           | list sessions                                                                                                                                           |
+| `-m`, `--model <spec>`   | `opus`, `fable`, `sonnet`, `haiku`, `astra`, `sol`, `terra`, `luna`, a known model id, or `provider/model` for any other id (`$BASHMATI_MODEL`, `opus`) |
+| `-e`, `--effort <level>` | `low`, `medium`, `high`, `xhigh`, `max` (`$BASHMATI_EFFORT`; Anthropic defaults to `medium`)                                                            |
+| `--login <provider>`     | sign in (`openai`: Sign in with ChatGPT)                                                                                                                |
+| `--logout <provider>`    | sign out                                                                                                                                                |
 
 ### Config
 
@@ -34,14 +34,14 @@ Defaults go in `${BASHMATI_HOME:-~/.bashmati}/config`, as environment variables.
 in the environment win over the file.
 
 ```bash
-BASHMATI_MODEL=openai/sol
+BASHMATI_MODEL=sol
 BASHMATI_EFFORT=high
 BASHMATI_COMPACT_AT=200000
 ```
 
 ### OpenAI
 
-`-m openai/<model>`: `astra`, `sol` (default), `terra`, `luna`, or a model id. Astra defaults to `medium` effort; all other OpenAI models default to `high`. Terra and Luna also accept `none`.
+`astra`, `sol`, `terra`, `luna`, or `-m openai/<model id>` (`openai/` alone picks `sol`). Astra defaults to `medium` effort; all other OpenAI models default to `high`. Terra and Luna also accept `none`.
 
 `OPENAI_API_KEY` wins if set. Otherwise the first run signs in with ChatGPT: a browser opens, or paste the URL
 it redirects to. Tokens go in `${BASHMATI_HOME:-~/.bashmati}/auth.json` and refresh on their own; usage counts
@@ -60,6 +60,8 @@ against your ChatGPT plan, so cost shows `$—`.
 | ?                | The same commands as a dialog (when the message is empty)       |
 | `/new` / `/exit` | Start a new session with the current model and effort / quit    |
 | `/compact`       | Replace the context with a summary                              |
+| `/model`         | Pick a model from the list; starts a new session                |
+| `/effort`        | Pick an effort the current model supports; keeps the session    |
 | `/logout`        | Sign out of ChatGPT and quit                                    |
 
 ### Full transcript

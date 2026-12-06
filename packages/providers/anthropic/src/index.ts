@@ -2,6 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { HistoryItem, ProviderFactory, StopReason } from "@bashmati/core";
 import { modelSettings, tokenUsage } from "./usage.ts";
 
+export { aliases as models, knows } from "./usage.ts";
+
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 function stopReason(message: Anthropic.Message, callCount: number): StopReason {
@@ -63,6 +65,7 @@ const createProvider: ProviderFactory<Anthropic.MessageParam> = (options) => {
   return {
     model,
     effort,
+    efforts: EFFORTS,
     contextWindow,
 
     history(messages) {

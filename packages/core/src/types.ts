@@ -55,6 +55,7 @@ export type TurnRequest = {
 export type Provider<Message> = {
   model: string;
   effort: string;
+  efforts?: readonly string[];
   contextWindow?: number;
   userMessage: (text: string) => Message;
   toolResults: (results: ToolResult[], notes: string[]) => Message;
@@ -66,6 +67,7 @@ export type Provider<Message> = {
 export type ProviderOptions = {
   model?: string;
   effort?: string;
+  signIn?: boolean;
 };
 
 export type ProviderFactory<Message> = (
