@@ -1,6 +1,7 @@
 {
   "name": "bashmati",
   "version": "0.1.0",
+  "license": "MIT",
   "bin": {
     "bashmati": "./src/main.ts"
   },
