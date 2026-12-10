@@ -10,6 +10,6 @@
     "@bashmati/core": "workspace:*",
     "@bashmati/provider-anthropic": "workspace:*",
     "@bashmati/provider-openai": "workspace:*",
-    "tui": "0.2.0"
+    "tui": "0.4.1"
   }
 }

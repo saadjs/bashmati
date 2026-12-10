@@ -2,9 +2,10 @@ import { basename } from "node:path";
 import { newSession, type Provider, type Session } from "@bashmati/core";
 import {
   center,
+  createKeymap,
   defaultTheme,
+  drawHelp,
   inset,
-  matchesShortcut,
   runApp,
   split,
   text,
@@ -12,6 +13,7 @@ import {
   type AppOptions,
   type Frame,
   type Key,
+  type KeyBinding,
   type Rect,
 } from "tui";
 import { drawActions } from "./actions.ts";
@@ -280,7 +282,7 @@ export function chatScreen<Message>(
       ],
     );
     if (reading) {
-      const title = `Transcript  ·  ${session.id}`;
+      const title = `Transcript  ·  ${session.id}  ·  prompt ${transcript.promptPlace()}`;
       text(frame, head.x, head.y, title, frame.theme.heading, head);
     } else {
       const field = composerField(frame, composer, turns.activity ?? "Message");
@@ -317,7 +319,8 @@ export function chatScreen<Message>(
     }
     transcript.draw(frame, body, reading);
     if (reading) {
-      mutedLine(frame, hints, feedback || transcript.hint());
+      if (feedback) mutedLine(frame, hints, feedback);
+      else drawHelp(frame, hints, keymap.help("reader"), { separator: "   " });
     } else {
       const place =
         feedback ||
@@ -341,77 +344,90 @@ export function chatScreen<Message>(
     }
   }
 
-  function readerKeys(key: Key, frame: Frame) {
-    if (key.name === "escape" || typed(key, "q")) {
-      feedback = "";
-      toggleReader();
-      return true;
-    }
-    if (typed(key, "/")) {
-      find(frame);
-      return true;
-    }
-    const said = transcript.readerKey(key, frame);
-    if (said === undefined) return false;
-    feedback = said;
+  function step(back: boolean) {
+    const menu = matching(draft).length;
+    if (menu) picked = (picked + (back ? menu - 1 : 1)) % menu;
+    else edit((back && !draft && turns.unqueue()) || history.step(back, draft));
+  }
+
+  const jump = (key: Key) => (feedback = transcript.jump(key.text));
+  const bindings: (Omit<KeyBinding, "action"> & {
+    run: (key: Key, frame: Frame) => void;
+  })[] = [
+    { keys: "ctrl+c", run: turns.quit },
+    { keys: "ctrl+o", scope: "app", run: toggleReader },
+    { keys: "ctrl+f", scope: "app", run: (_, frame) => find(frame) },
+    { keys: "f1", scope: "app", run: () => (palette = true) },
+    {
+      keys: "escape",
+      scope: "chat",
+      when: () => Boolean(turns.activity),
+      run: turns.cancel,
+    },
+    { keys: "ctrl+d", scope: "chat", when: () => !draft, run: turns.quit },
+    {
+      keys: ["pageup", "pagedown"],
+      scope: "chat",
+      run: (key) => transcript.page(key),
+    },
+    { keys: ["up", "ctrl+p"], scope: "chat", run: () => step(true) },
+    { keys: ["down", "ctrl+n"], scope: "chat", run: () => step(false) },
+    { keys: ["{", "}"], scope: "reader", description: "prompts", run: jump },
+    { keys: ["[", "]"], scope: "reader", description: "outputs", run: jump },
+    {
+      keys: "/",
+      scope: "reader",
+      description: "find",
+      run: (_, frame) => find(frame),
+    },
+    {
+      keys: ["n", "N"],
+      scope: "reader",
+      description: "next",
+      run: (key) => (feedback = transcript.repeatSearch(key.text === "n")),
+    },
+    {
+      keys: "v",
+      scope: "reader",
+      description: "source",
+      run: () => transcript.toggleSource(),
+    },
+    {
+      keys: "y",
+      scope: "reader",
+      description: "copy",
+      run: (_, frame) => (feedback = transcript.copyEntry(frame)),
+    },
+    {
+      keys: "?",
+      scope: "reader",
+      description: "actions",
+      run: () => (palette = true),
+    },
+    { keys: "escape", scope: "reader", description: "chat", run: toggleReader },
+    { keys: "q", scope: "reader", run: toggleReader },
+  ];
+  const keymap = createKeymap(
+    bindings.map((binding, index) => ({ ...binding, action: String(index) })),
+  );
+
+  function keys(key: Key, frame: Frame) {
+    const action = keymap.handle(key, search ? [] : [mode, "app"]);
+    if (action === null && search) return search.keys(key);
+    if (action === null && !(mode === "reader" && transcript.vimScroll(key)))
+      return false;
+    feedback = "";
+    if (action !== null) bindings[Number(action)].run(key, frame);
     return true;
   }
 
-  function chatKeys(key: Key) {
-    if (key.name === "escape" && turns.activity) {
-      turns.cancel();
-      return true;
-    }
-    if (matchesShortcut(key, "ctrl+d") && !draft) {
-      turns.quit();
-      return true;
-    }
-    if (key.name === "pageup" || key.name === "pagedown") {
-      return transcript.page(key);
-    }
-    const back = key.name === "up" || matchesShortcut(key, "ctrl+p");
-    const forward = key.name === "down" || matchesShortcut(key, "ctrl+n");
-    const menu = matching(draft).length;
-    if (menu && (back || forward)) {
-      picked = (picked + (back ? menu - 1 : 1)) % menu;
-      return true;
-    }
-    const queued = back && !draft ? turns.unqueue() : undefined;
-    if (queued !== undefined) {
-      edit(queued);
-      return true;
-    }
-    if (back || forward) {
-      edit(history.step(back, draft));
-      return true;
-    }
-    return false;
-  }
-
-  function keys(key: Key, frame: Frame) {
-    if (matchesShortcut(key, "ctrl+c")) {
-      turns.quit();
-      return true;
-    }
-    if (search) return search.keys(key);
-    if (matchesShortcut(key, "ctrl+o")) {
-      feedback = "";
-      toggleReader();
-      return true;
-    }
-    if (matchesShortcut(key, "ctrl+f")) {
-      feedback = "";
-      find(frame);
-      return true;
-    }
-    if (key.name === "f1" || (mode === "reader" && typed(key, "?"))) {
-      palette = true;
-      return true;
-    }
-    return mode === "reader" ? readerKeys(key, frame) : chatKeys(key);
-  }
-
-  const options: AppOptions = { view, keys, mouse: true, theme };
+  const options: AppOptions = {
+    view,
+    keys,
+    mouse: { motion: false },
+    surfaces: false,
+    theme,
+  };
   return { options, cancel: turns.cancel };
 }
 

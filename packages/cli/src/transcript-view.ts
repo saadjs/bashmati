@@ -8,7 +8,6 @@ import {
   type Rect,
 } from "tui";
 import { Transcript, upperBound } from "./transcript.ts";
-import { typed } from "./ui.ts";
 
 type Scroller = Parameters<Parameters<typeof ScrollArea.Root>[2]>[0]["api"];
 
@@ -83,29 +82,21 @@ export class TranscriptView {
     return this.scroller?.scroll(key) ?? false;
   }
 
-  hint() {
+  promptPlace() {
     const prompts = this.log.promptRows;
-    const at = upperBound(prompts, this.offset);
-    const view = this.source ? "render" : "source";
-    return `{ } prompts ${at}/${prompts.length}   [ ] outputs   / n N find   v ${view}   y copy   ? actions   Esc chat`;
+    return `${upperBound(prompts, this.offset)}/${prompts.length}`;
   }
 
-  readerKey(key: Key, frame: Frame): string | undefined {
-    if (this.vimScroll(key)) return "";
-    if (typed(key, "v")) {
-      this.source = !this.source;
-      this.readerColumns = undefined;
-      return "";
-    }
-    if (typed(key, "y")) {
-      const entry = this.log.entries[this.log.anchor(this.offset).entry];
-      if (!entry) return "Nothing to copy";
-      frame.copy(entry.body);
-      return "Entry copied";
-    }
-    if (typed(key, "n", "N")) return this.repeatSearch(key.text === "n");
-    if (typed(key, "{", "}", "[", "]")) return this.jump(key.text);
-    return undefined;
+  toggleSource() {
+    this.source = !this.source;
+    this.readerColumns = undefined;
+  }
+
+  copyEntry(frame: Frame) {
+    const entry = this.log.entries[this.log.anchor(this.offset).entry];
+    if (!entry) return "Nothing to copy";
+    frame.copy(entry.body);
+    return "Entry copied";
   }
 
   private get offset() {
@@ -120,7 +111,7 @@ export class TranscriptView {
     this.scroller?.scrollTo(row);
   }
 
-  private vimScroll(key: Key) {
+  vimScroll(key: Key) {
     if (key.name !== "char" || key.alt) return false;
     const { offset, viewRows } = this;
     const half = Math.max(1, Math.floor(viewRows / 2));
@@ -140,7 +131,7 @@ export class TranscriptView {
     return true;
   }
 
-  private repeatSearch(forward: boolean): string {
+  repeatSearch(forward: boolean): string {
     const query = this.lastQuery;
     if (!query) return "No previous search";
     const rows = this.log.rows;
@@ -159,7 +150,7 @@ export class TranscriptView {
     return `Pattern not found: ${query}`;
   }
 
-  private jump(bracket: string): string {
+  jump(bracket: string): string {
     const prompts = bracket === "{" || bracket === "}";
     const next = bracket === "}" || bracket === "]";
     const rows = prompts ? this.log.promptRows : this.log.outputRows;

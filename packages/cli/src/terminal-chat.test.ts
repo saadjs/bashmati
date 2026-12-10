@@ -49,7 +49,12 @@ const usage = {
   costUsd: 0,
 };
 
-function fixture(turns: number | HistoryItem[], columns = 112, rows = 18) {
+function fixture(
+  turns: number | HistoryItem[],
+  columns = 112,
+  rows = 18,
+  close = () => {},
+) {
   const session = newSession<HistoryItem>(process.cwd(), "offline");
   session.messages = Array.isArray(turns)
     ? turns
@@ -89,7 +94,7 @@ function fixture(turns: number | HistoryItem[], columns = 112, rows = 18) {
       throw Error("unexpected turn");
     },
   };
-  return mount(provider, session, columns, rows).app;
+  return mount(provider, session, columns, rows, close).app;
 }
 
 test("transcript jumps land on prompt and tool output headings, even at the ends", () => {
@@ -637,4 +642,25 @@ test("sign out is offered only when the provider signed in, and /logout quits", 
   app.press("enter");
   assert.equal(signedOut, 1);
   assert.deepEqual(closed, ["Signed out of offline.\n"]);
+});
+
+test("the reader's hint line comes from its key bindings", () => {
+  const app = fixture(2);
+  app.press("ctrl+o");
+  app.press("y");
+  assert.ok(app.find("Entry copied"));
+  app.press("j");
+  assert.ok(app.find("{ / } prompts   [ / ] outputs   / find   n / N next"));
+  assert.ok(app.find("prompt 2/2"));
+});
+
+test("ctrl+d quits from an empty composer but not from find", () => {
+  let closed = 0;
+  const app = fixture(1, 112, 18, () => closed++);
+  app.press("ctrl+f");
+  app.press("ctrl+d");
+  assert.equal(closed, 0);
+  app.press("escape");
+  app.press("ctrl+d");
+  assert.equal(closed, 1);
 });
