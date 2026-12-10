@@ -19,7 +19,8 @@ type BashOutput = {
 
 export const bashTool: ToolSpec = {
   name: "bash",
-  description: "Run a command with `bash -c`.",
+  description:
+    "Run a command with `bash -c`. Calls made in the same turn run concurrently.",
   parameters: z.toJSONSchema(bashInput),
 };
 

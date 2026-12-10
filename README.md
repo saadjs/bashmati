@@ -13,14 +13,14 @@ export OPENAI_API_KEY=sk-...          # for openai, or sign in with ChatGPT on f
 
 node packages/cli/src/main.ts                         # chat
 node packages/cli/src/main.ts "fix the failing test"  # one prompt, then exit
-node packages/cli/src/main.ts -c "now add a test"     # continue the latest session
+node packages/cli/src/main.ts -c "now add a test"     # continue the last used session
 node packages/cli/src/main.ts -m haiku -e low         # pick model and effort
 node packages/cli/src/main.ts -m sol                  # OpenAI
 ```
 
 | Flag                     |                                                                                                                                                         |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-c`, `--continue`       | continue the latest session                                                                                                                             |
+| `-c`, `--continue`       | continue the last used session                                                                                                                          |
 | `-r`, `--resume [id]`    | continue a session by any unique part of its id, or pick one (ctrl+p/ctrl+n)                                                                            |
 | `-l`, `--list`           | list sessions                                                                                                                                           |
 | `-m`, `--model <spec>`   | `opus`, `fable`, `sonnet`, `haiku`, `astra`, `sol`, `terra`, `luna`, a known model id, or `provider/model` for any other id (`$BASHMATI_MODEL`, `opus`) |
@@ -86,6 +86,18 @@ claude-haiku-5-5 low ↑47K ↓8 R47K W0 CH100% $0.0005 2.4%/1M cache 4:08
 
 model · effort · ↑in ↓out · R cache read · W cache write · CH hit rate · cost · context · cache TTL
 (or re-warm cost once cold)
+
+## Instructions
+
+Every `AGENTS.md` found in these places goes into the system prompt, in this order:
+
+1. `${BASHMATI_HOME:-~/.bashmati}/AGENTS.md`
+2. `~/.agents/AGENTS.md`
+3. each directory from the repo root (the nearest parent with `.git`) down to the working directory; outside a repo, the working directory alone
+
+## Bash
+
+The only tool. Commands the model sends in one turn run concurrently; their `before-bash` hooks run one after another, in order.
 
 ## Hooks
 

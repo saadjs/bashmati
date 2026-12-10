@@ -1,6 +1,10 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { bashInput, bashTool, runBash } from "./bash.ts";
 import { runHooks } from "./hooks.ts";
+import { homeDirectory } from "./storage.ts";
 import { recordUsage, saveSession, type Session } from "./session.ts";
 import type { Provider, StopReason, ToolCall, ToolResult } from "./types.ts";
 
@@ -20,10 +24,35 @@ export type Hooks = {
 type RunStop = Exclude<StopReason, "tools"> | "check-failed";
 
 const STOP_RETRIES = 3;
+const INSTRUCTIONS = "AGENTS.md";
 const COMPACT = "/compact";
 const COMPACT_AT = 400_000;
 const SUMMARIZE =
   "Summarize this conversation so the work can continue from the summary alone: the goal, decisions made, the current state, files changed, and what to do next. Reply with only the summary and do not call tools.";
+
+function repoDirectories(cwd: string): string[] {
+  const directories = [cwd];
+  while (!existsSync(join(directories[0], ".git"))) {
+    const parent = dirname(directories[0]);
+    if (parent === directories[0]) return [cwd];
+    directories.unshift(parent);
+  }
+  return directories;
+}
+
+function instructions(cwd: string): string {
+  return [
+    ...new Set([
+      homeDirectory(),
+      join(homedir(), ".agents"),
+      ...repoDirectories(cwd),
+    ]),
+  ]
+    .map((directory) => join(directory, INSTRUCTIONS))
+    .filter((file) => existsSync(file))
+    .map((file) => `\n\n${file}:\n${readFileSync(file, "utf8")}`)
+    .join("");
+}
 
 function full(session: Session<unknown>): boolean {
   const limit = Number(process.env.BASHMATI_COMPACT_AT) || COMPACT_AT;
@@ -71,22 +100,24 @@ async function compact<Message>(
   hooks.onPrompt?.(message);
 }
 
-async function runCall(
+async function startCall(
   call: ToolCall,
   cwd: string,
   hooks: Hooks,
   signal?: AbortSignal,
-): Promise<ToolResult> {
+) {
   const input = bashInput.safeParse(call.input);
 
   if (!input.success) {
-    const output = `invalid input:\n${z.prettifyError(input.error)}`;
-    hooks.onCommand("(invalid bash input)");
-    hooks.onOutput(output, true);
-    return { id: call.id, output, isError: true };
+    return {
+      id: call.id,
+      command: "(invalid bash input)",
+      result: {
+        output: `invalid input:\n${z.prettifyError(input.error)}`,
+        isError: true,
+      },
+    };
   }
-
-  hooks.onCommand(input.data.command);
 
   const blocked = await runHooks("before-bash", [input.data.command], {
     cwd,
@@ -94,14 +125,35 @@ async function runCall(
     onProblem: hooks.onNotice,
   });
 
-  const { output, isError } = blocked
-    ? { output: `command blocked:\n${blocked}`, isError: true }
-    : await runBash(input.data, cwd, signal);
+  return {
+    id: call.id,
+    command: input.data.command,
+    result: blocked
+      ? { output: `command blocked:\n${blocked}`, isError: true }
+      : runBash(input.data, cwd, signal),
+  };
+}
 
-  signal?.throwIfAborted();
-  hooks.onOutput(output, isError);
+async function runCalls(
+  calls: ToolCall[],
+  cwd: string,
+  hooks: Hooks,
+  signal?: AbortSignal,
+): Promise<ToolResult[]> {
+  const started = [];
+  for (const call of calls) {
+    started.push(await startCall(call, cwd, hooks, signal));
+  }
 
-  return { id: call.id, output, isError };
+  const results: ToolResult[] = [];
+  for (const { id, command, result } of started) {
+    hooks.onCommand(command);
+    const { output, isError } = await result;
+    signal?.throwIfAborted();
+    hooks.onOutput(output, isError);
+    results.push({ id, output, isError });
+  }
+  return results;
 }
 
 export async function run<Message>(
@@ -111,7 +163,7 @@ export async function run<Message>(
   hooks: Hooks,
   signal?: AbortSignal,
 ): Promise<RunStop> {
-  const system = `You are a coding agent with a bash tool. Working directory: ${session.cwd}`;
+  const system = `You are a coding agent with a bash tool. Working directory: ${session.cwd}${instructions(session.cwd)}`;
 
   session.model = provider.model;
   session.effort = provider.effort;
@@ -142,10 +194,7 @@ export async function run<Message>(
     saveSession(session);
 
     if (turn.stop === "tools") {
-      const results: ToolResult[] = [];
-      for (const call of turn.calls) {
-        results.push(await runCall(call, session.cwd, hooks, signal));
-      }
+      const results = await runCalls(turn.calls, session.cwd, hooks, signal);
       const notes = hooks.steer?.() ?? [];
       session.messages.push(turn.message, provider.toolResults(results, notes));
       saveSession(session);

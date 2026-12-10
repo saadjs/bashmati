@@ -1,4 +1,9 @@
-import { listSessions, loadSession, type Session } from "@bashmati/core";
+import {
+  listSessions,
+  loadSession,
+  sessionTitle,
+  type Session,
+} from "@bashmati/core";
 import { fail } from "./output.ts";
 import { select } from "tui/prompt";
 
@@ -8,7 +13,7 @@ type SessionChoice = {
 };
 
 function describeSession(cwd: string, id: string): string {
-  return `${id}  ${loadSession(cwd, id).title}`;
+  return `${id}  ${sessionTitle(cwd, id)}`;
 }
 
 async function pickSession(cwd: string, ids: string[]): Promise<string> {

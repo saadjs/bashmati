@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  statSync,
 } from "node:fs";
 import { dirname, join, parse } from "node:path";
 import { z } from "zod";
@@ -133,6 +134,12 @@ export function loadSession<Message>(
   return session;
 }
 
+export function sessionTitle(cwd: string, id: string): string {
+  const [first] = readFileSync(sessionFile(cwd, id), "utf8").split("\n", 1);
+
+  return sessionSchema().parse(JSON.parse(first)).title;
+}
+
 export function listSessions(cwd: string): string[] {
   const directory = sessionDirectory(cwd);
 
@@ -144,7 +151,10 @@ export function listSessions(cwd: string): string[] {
     .flatMap((file) => {
       const { name, ext } = parse(file);
 
-      return ext === ".jsonl" ? [name] : [];
+      return ext === ".jsonl"
+        ? [{ name, usedAt: statSync(join(directory, file)).mtimeMs }]
+        : [];
     })
-    .toSorted();
+    .toSorted((a, b) => a.usedAt - b.usedAt)
+    .map((session) => session.name);
 }

@@ -1,9 +1,9 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export function homeDirectory(): string {
-  return process.env.BASHMATI_HOME ?? join(homedir(), ".bashmati");
+  return resolve(process.env.BASHMATI_HOME || join(homedir(), ".bashmati"));
 }
 
 export function writeJson(file: string, value: unknown): void {

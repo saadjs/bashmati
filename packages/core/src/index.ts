@@ -5,7 +5,12 @@ export type {
   StopReason,
   TokenUsage,
 } from "./types.ts";
-export { listSessions, loadSession, newSession } from "./session.ts";
+export {
+  listSessions,
+  loadSession,
+  newSession,
+  sessionTitle,
+} from "./session.ts";
 export { homeDirectory, writeJson } from "./storage.ts";
 export type { Session } from "./session.ts";
 export { bashInput } from "./bash.ts";

@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 
 export const USAGE = `usage: bashmati [options] [prompt]
 
-  -c, --continue        continue the latest session in this directory
+  -c, --continue        continue the last used session in this directory
   -r, --resume [id]     continue a session by unique id part, or pick one
   -l, --list            list this directory's sessions
   -m, --model <spec>    opus|fable|sonnet|haiku|astra|sol|terra|luna, a known model id,

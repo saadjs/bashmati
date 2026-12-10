@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { run } from "./loop.ts";
 import { loadSession, newSession } from "./session.ts";
-import type { Provider } from "./types.ts";
+import type { Provider, ToolResult } from "./types.ts";
 
 const hooks = {
   onText() {},
@@ -61,4 +61,75 @@ test("compaction continues from a summary and keeps the full history", async (t)
   assert.deepEqual(saved.messages, session.messages);
   assert.deepEqual(saved.messages.slice(saved.start), [summary]);
   assert.equal(saved.messages[0], "first");
+});
+
+const usage = {
+  inputTokens: 1,
+  outputTokens: 1,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  costUsd: 0,
+};
+
+test("calls in one turn run concurrently and report in call order, under the project instructions", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "bashmati-loop-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const home = join(dir, "home");
+  const repo = join(dir, "repo");
+  const cwd = join(repo, "package");
+  mkdirSync(home);
+  mkdirSync(join(repo, ".git"), { recursive: true });
+  mkdirSync(cwd);
+  t.mock.property(process, "env", { ...process.env, BASHMATI_HOME: home });
+  writeFileSync(join(home, "AGENTS.md"), "Global.");
+  writeFileSync(join(dir, "AGENTS.md"), "Above.");
+  writeFileSync(join(repo, "AGENTS.md"), "Use tabs.");
+  writeFileSync(join(cwd, "AGENTS.md"), "Nearest.");
+
+  const commands = [
+    "until [ -e made ]; do sleep 0.01; done; echo waited",
+    "touch made; echo touched",
+  ];
+  const systems: string[] = [];
+  const reported: ToolResult[][] = [];
+  const shown: string[] = [];
+  const provider: Provider<string> = {
+    model: "test",
+    effort: "low",
+    userMessage: (text) => text,
+    toolResults(results) {
+      reported.push(results);
+      return "results";
+    },
+    history: () => [],
+    async turn(history, request) {
+      systems.push(request.system);
+      const calls = commands.map((command, id) => ({
+        id: String(id),
+        input: { command, timeout_s: 5 },
+      }));
+      return history.length === 1
+        ? { message: "calling", calls, stop: "tools", usage }
+        : { message: "reply", calls: [], stop: "done", usage };
+    },
+  };
+
+  await run(provider, newSession<string>(cwd, "offline"), "go", {
+    ...hooks,
+    onCommand: (command) => shown.push(command),
+    onOutput: (output) => shown.push(output),
+  });
+
+  assert.deepEqual(reported, [
+    [
+      { id: "0", output: "waited", isError: false },
+      { id: "1", output: "touched", isError: false },
+    ],
+  ]);
+  assert.deepEqual(shown, [commands[0], "waited", commands[1], "touched"]);
+  assert.match(
+    systems[0],
+    /home\/AGENTS\.md:\nGlobal\.[^]*repo\/AGENTS\.md:\nUse tabs\.\n\n.*package\/AGENTS\.md:\nNearest\.$/,
+  );
+  assert.doesNotMatch(systems[0], /Above\./);
 });
