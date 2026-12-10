@@ -133,3 +133,57 @@ test("calls in one turn run concurrently and report in call order, under the pro
   );
   assert.doesNotMatch(systems[0], /Above\./);
 });
+
+test("cancelling while commands run saves the turn with what finished", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "bashmati-loop-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.mock.property(process, "env", { ...process.env, BASHMATI_HOME: dir });
+
+  const controller = new AbortController();
+  const reported: ToolResult[][] = [];
+  const provider: Provider<string> = {
+    model: "test",
+    effort: "low",
+    userMessage: (text) => text,
+    toolResults(results) {
+      reported.push(results);
+      return "results";
+    },
+    history: () => [],
+    async turn() {
+      const calls = ["echo finished", "sleep 30"].map((command, id) => ({
+        id: String(id),
+        input: { command, timeout_s: 60 },
+      }));
+      return { message: "calling", calls, stop: "tools", usage };
+    },
+  };
+  const session = newSession<string>(dir, "offline");
+
+  await assert.rejects(
+    run(
+      provider,
+      session,
+      "go",
+      {
+        ...hooks,
+        onOutput: () => controller.abort(),
+        steer: () => assert.fail("a cancelled turn took a queued prompt"),
+      },
+      controller.signal,
+    ),
+    { name: "AbortError" },
+  );
+
+  assert.deepEqual(reported, [
+    [
+      { id: "0", output: "finished", isError: false },
+      { id: "1", output: "[cancelled]", isError: true },
+    ],
+  ]);
+  assert.deepEqual(loadSession<string>(dir, session.id).messages, [
+    "go",
+    "calling",
+    "results",
+  ]);
+});

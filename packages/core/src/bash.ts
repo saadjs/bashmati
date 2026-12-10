@@ -75,7 +75,11 @@ export function runBash(
       stdio: ["ignore", "pipe", "pipe"],
     });
 
-    const cancel = () => killProcessGroup(child);
+    let cancelled = false;
+    const cancel = () => {
+      cancelled = true;
+      killProcessGroup(child);
+    };
     abort?.addEventListener("abort", cancel, { once: true });
     const capture = createCapture();
     let timedOut = false;
@@ -106,6 +110,8 @@ export function runBash(
 
       if (timedOut) {
         note = `\n[killed after ${timeout_s}s timeout]`;
+      } else if (cancelled) {
+        note = "\n[cancelled]";
       } else if (code !== 0) {
         note = `\n[exit code ${code ?? signal}]`;
       }

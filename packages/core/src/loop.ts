@@ -149,7 +149,6 @@ async function runCalls(
   for (const { id, command, result } of started) {
     hooks.onCommand(command);
     const { output, isError } = await result;
-    signal?.throwIfAborted();
     hooks.onOutput(output, isError);
     results.push({ id, output, isError });
   }
@@ -195,9 +194,10 @@ export async function run<Message>(
 
     if (turn.stop === "tools") {
       const results = await runCalls(turn.calls, session.cwd, hooks, signal);
-      const notes = hooks.steer?.() ?? [];
+      const notes = signal?.aborted ? [] : (hooks.steer?.() ?? []);
       session.messages.push(turn.message, provider.toolResults(results, notes));
       saveSession(session);
+      signal?.throwIfAborted();
       if (full(session))
         await compact(provider, session, system, hooks, signal);
       continue;

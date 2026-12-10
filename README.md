@@ -130,7 +130,7 @@ out=$(npm test 2>&1) || { echo "$out" | tail -50; exit 2; }
 ${BASHMATI_HOME:-~/.bashmati}/sessions/<cwd>/<timestamp>-<random>.jsonl
 ```
 
-Saved only at complete history; interrupted runs can be continued.
+Saved only at complete history; interrupted runs can be continued. Cancelling while commands run saves the turn: finished commands keep their output and killed ones end with `[cancelled]`.
 
 ## Compaction
 

@@ -234,7 +234,7 @@ test("chat keeps its newest text just above the composer as the terminal grows",
 });
 
 test(
-  "cancelling bash stops its process and leaves the next draft editable",
+  "cancelling bash stops its process, saves the turn and leaves the next draft editable",
   { timeout: 5000 },
   async (t) => {
     const session = activeSession(t);
@@ -275,8 +275,11 @@ test(
       await waitFor(() => Boolean(app.find("Turn cancelled.")));
       assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
       assert.ok(app.find("Next draft"));
+      assert.ok(app.find("[cancelled]"));
       assert.deepEqual(loadSession(session.cwd, session.id).messages, [
         "Run the tool",
+        "running tool",
+        "result",
       ]);
     } finally {
       cancel();
