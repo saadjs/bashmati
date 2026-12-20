@@ -4,7 +4,7 @@ import type { TokenUsage } from "@bashmati/core";
 const models = [
   {
     alias: "astra",
-    id: "gpt-6.2-astra",
+    id: "gpt-6.3-astra",
     effort: "medium",
     input: 8,
     output: 40,

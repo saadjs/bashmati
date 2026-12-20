@@ -92,8 +92,10 @@ test("OpenAI defaults to medium for Astra and high for other models", async (t) 
   for (const model of ["terra", "luna", "custom-model"]) {
     assert.equal((await createProvider({ model })).effort, "high", model);
   }
-  for (const model of ["astra", "gpt-6.2-astra"]) {
-    assert.equal((await createProvider({ model })).effort, "medium", model);
+  for (const model of ["astra", "gpt-6.3-astra"]) {
+    const provider = await createProvider({ model });
+    assert.equal(provider.model, "gpt-6.3-astra", model);
+    assert.equal(provider.effort, "medium", model);
   }
   assert.equal(
     (await createProvider({ model: "sol", effort: "low" })).effort,
