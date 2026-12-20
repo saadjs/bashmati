@@ -18,23 +18,24 @@ node packages/cli/src/main.ts -m haiku -e low         # pick model and effort
 node packages/cli/src/main.ts -m sol                  # OpenAI
 ```
 
-| Flag                     |                                                                                                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-c`, `--continue`       | continue the last used session                                                                                                                          |
-| `-r`, `--resume [id]`    | continue a session by any unique part of its id, or pick one (ctrl+p/ctrl+n)                                                                            |
-| `-l`, `--list`           | list sessions                                                                                                                                           |
-| `-m`, `--model <spec>`   | `opus`, `fable`, `sonnet`, `haiku`, `astra`, `sol`, `terra`, `luna`, a known model id, or `provider/model` for any other id (`$BASHMATI_MODEL`, `opus`) |
-| `-e`, `--effort <level>` | `low`, `medium`, `high`, `xhigh`, `max` (`$BASHMATI_EFFORT`; Anthropic defaults to `medium`)                                                            |
-| `--login <provider>`     | sign in (`openai`: Sign in with ChatGPT)                                                                                                                |
-| `--logout <provider>`    | sign out                                                                                                                                                |
+| Flag                     |                                                                                                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-c`, `--continue`       | continue the last used session                                                                                                                           |
+| `-r`, `--resume [id]`    | continue a session by any unique part of its id, or pick one (ctrl+p/ctrl+n)                                                                             |
+| `-l`, `--list`           | list sessions                                                                                                                                            |
+| `-m`, `--model <spec>`   | `opus`, `fable`, `sonnet`, `haiku`, `astra`, `sol`, `terra`, `luna`, a known model id, or `provider/model` for any other id (`$BASHMATI_MODEL`, `astra`) |
+| `-e`, `--effort <level>` | `low`, `medium`, `high`, `xhigh`, `max` (`$BASHMATI_EFFORT`; Anthropic defaults to `medium`)                                                             |
+| `--login <provider>`     | sign in (`openai`: Sign in with ChatGPT)                                                                                                                 |
+| `--logout <provider>`    | sign out                                                                                                                                                 |
 
 ### Config
 
 Defaults go in `${BASHMATI_HOME:-~/.bashmati}/config`, as environment variables. Variables already set
-in the environment win over the file.
+in the environment win over the file. New sessions use `astra` (`gpt-6.3-astra`)
+when no model is configured. Use `-m opus` to select Claude Opus.
 
 ```bash
-BASHMATI_MODEL=sol
+BASHMATI_MODEL=astra
 BASHMATI_EFFORT=high
 BASHMATI_COMPACT_AT=200000
 ```

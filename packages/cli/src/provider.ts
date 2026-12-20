@@ -57,14 +57,12 @@ export async function loadProvider<Message>(
   saved: Session<Message> | undefined,
 ): Promise<Loaded<Message>> {
   const environment = saved ? {} : process.env;
-  const spec = choice.model ?? environment.BASHMATI_MODEL ?? "";
+  const spec =
+    (choice.model ?? environment.BASHMATI_MODEL) || (saved ? "" : "astra");
   const slash = spec.indexOf("/");
   const requested = slash < 0 ? undefined : spec.slice(0, slash);
   const name =
-    requested ||
-    (spec && (await providerOf(spec))) ||
-    saved?.provider ||
-    (spec ? undefined : PROVIDERS[0]);
+    requested || (spec && (await providerOf(spec))) || saved?.provider;
 
   if (!name) {
     throw new Error(
